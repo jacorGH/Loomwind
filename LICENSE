@@ -1,0 +1,17 @@
+Loomwild
+Copyright (c) 2026 Jacob Cooper (JustForFunGames). All rights reserved.
+
+The code, artwork, creature designs, names, text and sounds in this repository
+belong to Jacob Cooper. You may play the game and read the source. You may not
+copy, change, publish, sell or build other products from any part of it without
+written permission from the copyright holder.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES
+OR OTHER LIABILITY ARISING FROM THE SOFTWARE OR ITS USE.
+
+Third-party parts keep their own licenses:
+
+  Three.js (vendor/three.module.min.js)      MIT, see vendor/three.LICENSE.txt
+  Milonga and Alegreya Sans (fonts/)         SIL Open Font License 1.1,
+                                             see fonts/OFL-LICENSES.txt

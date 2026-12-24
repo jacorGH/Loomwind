@@ -1,0 +1,19 @@
+{
+  "name": "Loomwild",
+  "short_name": "Loomwild",
+  "description": "Walk a fading forest with a skein of elemental kin. Bind them with thread, raise them, and weave two into one.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#171C47",
+  "theme_color": "#171C47",
+  "lang": "en",
+  "categories": ["games"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

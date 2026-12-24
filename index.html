@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Loomwild</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="description" content="Walk a fading forest with a skein of elemental kin. Bind them with thread, raise them, and weave two into one.">
+<meta name="theme-color" content="#171C47">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Loomwild">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preload" href="fonts/milonga.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="game" aria-label="Loomwild"></canvas>
+<div class="vig"></div>
+<div id="ui"></div>
+<div id="screens"></div>
+<div class="loading" id="loading"><h1>Loomwild</h1><div class="spindle"><i id="bar" style="transform:scaleX(0)"></i></div><p id="what">Finding the thread</p></div>
+<noscript><p style="position:fixed;inset:0;z-index:99;display:grid;place-items:center;background:#171C47;color:#F3E7CB">Loomwild needs JavaScript turned on.</p></noscript>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
