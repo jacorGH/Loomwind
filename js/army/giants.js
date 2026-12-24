@@ -27,9 +27,9 @@ export const LIST = [
     at: [0, 19],
     tall: 6.3,
     want: 14, // how many kinlings to bring
-    knotHp: 360,
-    crownHp: 1000,
-    power: 1.1, // how hard it hits you. Kinlings lose a heart per blow, whoever strikes it
+    knotHp: 440,
+    crownHp: 1300,
+    power: 1.2, // how hard it hits you. Kinlings lose a heart per blow, whoever strikes it
     haste: 0.95, // how eager it is: more means shorter rests between attacks
     speed: 2.3,
     knots: [
@@ -52,10 +52,11 @@ export const LIST = [
     at: [57, 12],
     tall: 4.9,
     want: 22,
-    knotHp: 900,
-    crownHp: 3000,
-    power: 1.5,
-    haste: 1,
+    base: 5, // with squads above this level it is that much tougher
+    knotHp: 1350,
+    crownHp: 4700,
+    power: 1.75,
+    haste: 1.15,
     speed: 2.9,
     knots: [
       ['fLL', [-1, 0.5, 0.2], 1.1],
@@ -78,9 +79,10 @@ export const LIST = [
     at: [0, -86],
     tall: 6.4,
     want: 30,
-    knotHp: 1350,
-    crownHp: 5200,
-    power: 2,
+    base: 7,
+    knotHp: 2100,
+    crownHp: 8200,
+    power: 2.35,
     haste: 1.5,
     speed: 3.6,
     knots: [
@@ -94,6 +96,95 @@ export const LIST = [
     moves: ['gust', 'hail', 'sweep', 'charge', 'hail'],
     fall: { turn: 1.1, h: 0.6, sink: 0.36 },
     gift: [null, 6], // its own kind
+  },
+  // the next three can be freed in any order, and nobody has to. perk = what they leave you with
+  {
+    id: 'heddle',
+    name: 'Heddle',
+    title: 'Heddle, the drowned bell',
+    gene: () => speciesGene('rillet'),
+    zone: 'tide',
+    at: [-57, 11],
+    tall: 4.5,
+    want: 30,
+    base: 7,
+    knotHp: 1900,
+    crownHp: 7000,
+    power: 2.1,
+    haste: 1.25,
+    speed: 3,
+    knots: [
+      ['fLL', [-1, 0.6, 0.2], 1.05],
+      ['fLR', [1, 0.6, 0.2], 1.05],
+      ['hLL', [-1, 0.6, -0.2], 1.05],
+      ['hLR', [1, 0.6, -0.2], 1.05],
+      ['tail3', [0, 1, 0], 1.15],
+    ],
+    crown: ['head', [0, 1, 0.1], 1.35],
+    moves: ['splash', 'sweep', 'spout', 'splash'],
+    fall: { turn: 2.6, h: 0.3, sink: 0.05 },
+    gift: ['rillet', 6],
+    perk: { carry: 0.3, chainTime: 0.5 },
+    thanks: 'It taught your kinlings to carry like the tide: cocoons come home faster now.',
+  },
+  {
+    id: 'swift',
+    name: 'Swift',
+    title: 'Swift, who outran the wind',
+    gene: () => speciesGene('zephare'),
+    zone: 'gale',
+    at: [41, -45],
+    tall: 7.4, // most of that is ears
+    want: 34,
+    base: 8,
+    knotHp: 2500,
+    crownHp: 10000,
+    power: 2.3,
+    haste: 1.3,
+    speed: 4,
+    knots: [
+      ['hUL', [-1, 0.2, 0], 1.15],
+      ['hUR', [1, 0.2, 0], 1.15],
+      ['fUL', [-1, 0.3, 0.3], 1.05],
+      ['fUR', [1, 0.3, 0.3], 1.05],
+      ['hips', [0, 1, -0.6], 1.2],
+    ],
+    crown: ['head', [0, 0.5, 1], 1.3],
+    moves: ['leap', 'gust', 'leap', 'sweep'],
+    fall: { turn: 1.5, h: 0.45, sink: 0.12 },
+    gift: ['zephare', 6],
+    perk: { throwRate: 0.15, wits: 0.12 },
+    thanks: 'You throw faster now, and your kinlings have learned to jump clear of trouble.',
+  },
+  {
+    id: 'burl',
+    name: 'Burl',
+    title: 'Burl, the hill that moved',
+    gene: () => speciesGene('cobblet'),
+    zone: 'stone',
+    at: [-41, -45],
+    tall: 5.3,
+    want: 38,
+    base: 8,
+    knotHp: 2900,
+    crownHp: 13500,
+    power: 2.5,
+    haste: 1.1,
+    speed: 2.2,
+    knots: [
+      ['fLL', [-1, 0.3, 0.3], 1.1],
+      ['fLR', [1, 0.3, 0.3], 1.1],
+      ['hLL', [-1, 0.3, -0.3], 1.1],
+      ['hLR', [1, 0.3, -0.3], 1.1],
+      ['neck', [0, 1, 0.2], 1.15],
+      ['tail2', [0, 1, -0.4], 1.15],
+    ],
+    crown: ['chest', [0, -1, 0], 1.5],
+    moves: ['boulders', 'stomp', 'slam', 'boulders'],
+    fall: { turn: Math.PI, h: 0.44, sink: 0.1 },
+    gift: ['cobblet', 6],
+    perk: { kinHearts: 1 },
+    thanks: 'Some of its stubbornness has rubbed off: every kinling can take one more blow.',
   },
 ];
 
@@ -303,6 +394,15 @@ export class Giant extends Actor {
   wake() {
     if (this.awake || this.free) return;
     this.awake = true;
+    // an army that has outgrown it gets a tougher fight out of it
+    const more =
+      (1 + Math.max(0, this.A.averageLevel - (this.def.base ?? 99)) * TUNE.perLevel) *
+      this.G.perks.ease.hp;
+    for (const k of [...this.knots, this.crown]) {
+      const share = k.hp / k.maxHp;
+      k.maxHp = Math.round(k.full * more);
+      k.hp = share * k.maxHp;
+    }
     this.mode = 'hunt';
     this.rig.pose = null;
     this.busy = 2.2;
@@ -324,9 +424,10 @@ export class Giant extends Actor {
   /* a freed giant is always up for another round: tougher, just for fun */
   spar() {
     this.free = false;
-    for (const k of [...this.knots, this.crown]) k.hp = k.maxHp = k.full * TUNE.sparHp;
+    for (const k of [...this.knots, this.crown]) k.hp = k.maxHp = k.full;
     this.crown.shut = true;
     this.wake();
+    for (const k of [...this.knots, this.crown]) k.hp = k.maxHp *= TUNE.sparHp;
     this.paint();
   }
   settle() {
@@ -711,6 +812,225 @@ export class Giant extends Actor {
         );
     });
   }
+  /* water that comes up out of the ground */
+  spout() {
+    const G = this.G,
+      E = ELEMENTS.tide;
+    this.rain(TUNE.spout, 'tide', 'boom', p => {
+      G.fx.burst(p, 'tide', 24, 1.6, 0.2);
+      G.fx.marks.add(MARK.wave, p.x, p.z, TUNE.spout.radius * 1.25, E.color, 0.4);
+      G.fx.beam(new THREE.Vector3(p.x, p.y, p.z), 0, -Math.PI / 2, 4.5, 0.7, E.glow, 0.4);
+    });
+  }
+  /* pieces of the hill */
+  boulders() {
+    const G = this.G,
+      E = ELEMENTS.stone;
+    this.rain(TUNE.boulders, 'stone', 'boom', p => {
+      G.fx.burst(p, 'stone', 18, 1.5, 0.2);
+      G.fx.dust(p, 6, 3.4, 0xc8b48a);
+      G.shake(0.12, p);
+      G.fx.marks.add(MARK.wave, p.x, p.z, TUNE.boulders.radius * 1.2, E.color, 0.35);
+    });
+  }
+  /* rings of water that run outwards. Roll as one arrives, and everyone jumps it with you */
+  splash() {
+    const M = TUNE.splash,
+      G = this.G,
+      near = this.radius + 1.8;
+    this.warn(['circle'], this.pos.x, this.pos.z, near, M.warn);
+    this.wind(
+      M.warn,
+      'slam',
+      () => {
+        const rings = this.left < 3 ? 2 : 1,
+          x = this.pos.x,
+          z = this.pos.z;
+        this.busy = 0.9 + rings * 0.5;
+        G.shake(0.5, this.pos);
+        G.audio.play('boom', { at: this.pos, el: 'tide' });
+        G.haptic(30);
+        this.hitRing(x, z, near, M.dmg * 1.2, 10);
+        for (let i = 0; i < rings; i++) G.fight.later(i * 0.85, () => this.ring(x, z, near, M));
+      },
+      'rumble',
+    );
+  }
+  ring(x, z, from, M) {
+    if (this.free) return;
+    const G = this.G,
+      T = (M.radius - from) / M.speed,
+      hit = new Set();
+    G.fx.marks.add(MARK.wave, x, z, M.radius, 0x8ff2ea, T, { prog: null });
+    G.fight.add((dt, t) => {
+      const q = 1 - (1 - clamp(t / T)) ** 1.6,
+        r = q * M.radius;
+      for (let i = 0; i < 5; i++) {
+        const a = rand(0, TAU);
+        G.fx.burst(
+          {
+            x: x + Math.sin(a) * r,
+            y: groundHeight(x + Math.sin(a) * r, z + Math.cos(a) * r) + 0.2,
+            z: z + Math.cos(a) * r,
+          },
+          'tide',
+          1,
+          0.6,
+        );
+      }
+      if (r > from)
+        for (const f of [...G.foesOf('wild')]) {
+          if (!f.alive || hit.has(f) || Math.abs(Math.hypot(f.pos.x - x, f.pos.z - z) - r) > 0.55)
+            continue;
+          hit.add(f);
+          if (f.isPlayer && f.dodgeSafe > 0) G.perfectDodge(this);
+          else
+            G.fight.strike(this, f, {
+              power: M.dmg * this.def.power,
+              push: 6,
+              heavy: false,
+              el: 'tide',
+              mark: false,
+            });
+        }
+      return t < T;
+    });
+  }
+  /* up, and down again right where most of you are standing */
+  leap() {
+    const M = TUNE.leap,
+      G = this.G,
+      at = { ...this.inGlade(this.crowdSpot(24)) },
+      yaw = angleTo(this.pos, at);
+    this.faceTo = yaw;
+    this.warn(['circle'], at.x, at.z, M.radius, M.warn + M.air);
+    const marks = [...this.warns];
+    this.wind(
+      M.warn,
+      'cast',
+      () => {
+        const x0 = this.pos.x,
+          z0 = this.pos.z;
+        this.warns = marks;
+        this.busy = M.air + 0.9;
+        this.rig.play('dash', M.air);
+        G.audio.play('swingBig', { at: this.pos });
+        G.fx.dust(this.pos, 16, 5);
+        G.fight.add((dt, t) => {
+          if (this.gone || this.mode !== 'hunt') {
+            this.hop = 0;
+            return false;
+          }
+          const q = clamp(t / M.air);
+          this.pos.x = x0 + (at.x - x0) * q;
+          this.pos.z = z0 + (at.z - z0) * q;
+          this.hop = Math.sin(q * Math.PI) * M.high;
+          if (q < 1) return true;
+          this.hop = 0;
+          this.warns = [];
+          this.rig.play('slam', 0.8);
+          G.shake(0.7, this.pos);
+          G.audio.play('boom', { at: this.pos });
+          G.haptic([40, 30, 20]);
+          G.fx.dust(this.pos, 26, 6);
+          G.fx.marks.add(MARK.wave, this.pos.x, this.pos.z, M.radius * 1.4, 0xb8ffd8, 0.45);
+          this.hitRing(this.pos.x, this.pos.z, M.radius, M.dmg, 11);
+          return false;
+        });
+      },
+      'wind',
+    );
+  }
+  /* the nearest place to p that is still inside its glade */
+  inGlade(p) {
+    const q = ZONES[this.def.zone],
+      x = p.x - q.x,
+      z = p.z - q.z,
+      d = Math.hypot(x, z),
+      m = q.r - 4.5;
+    return d > m ? { x: q.x + (x / d) * m, z: q.z + (z / d) * m } : { x: p.x, z: p.z };
+  }
+
+  /* ---------- a free giant answers your call ---------- */
+  /* It steps out of the haze where you need it, brings its weight down a few times, and is gone
+     again. foe = a giant that is awake: it gets held, so that everyone can haul in peace */
+  help(x, z, foe) {
+    const G = this.G;
+    this.mode = 'help';
+    this.t = 0;
+    this.blows = 0;
+    this.foe = foe;
+    this.wasAt = [this.pos.x, this.pos.z, this.yaw];
+    this.pos.set(x, groundHeight(x, z), z);
+    this.yaw = foe ? angleTo(this.pos, foe.pos) : G.player.yaw;
+    this.km.u.uGone.value = 1;
+    G.fx.silk(this.pos, 70, 8, 2);
+    G.fx.marks.add(MARK.wave, x, z, 9, 0xffe0a0, 0.9);
+  }
+  helping(dt) {
+    const G = this.G,
+      T = TUNE.help,
+      u = this.km.u.uGone;
+    if (this.t < T.at[0]) u.value = clamp(1 - this.t / 0.7);
+    if (this.foe) this.face(angleTo(this.pos, this.foe.pos), dt, 3);
+    if (this.blows < T.at.length && this.t > T.at[this.blows]) {
+      const i = this.blows++;
+      this.rig.play('slam', 1);
+      G.audio.play('charge', { at: this.pos });
+      G.fight.later(0.45, () => this.mode === 'help' && this.helpBlow(i));
+    }
+    if (this.t > T.stay) u.value = clamp((this.t - T.stay) / 0.8);
+    if (this.t < T.stay + 0.85) return;
+    const [x, z, yaw] = this.wasAt;
+    this.pos.set(x, groundHeight(x, z), z);
+    this.yaw = yaw;
+    u.value = 0;
+    this.mode = 'free';
+    this.rig.pose = null;
+  }
+  helpBlow(i) {
+    const G = this.G,
+      T = TUNE.help,
+      E = ELEMENTS[this.element];
+    G.shake(0.6, this.pos);
+    G.audio.play('boom', { at: this.pos });
+    G.haptic([40, 30, 30]);
+    G.fx.dust(this.pos, 24, 6);
+    G.fx.burst(
+      this.center()
+        .clone()
+        .setY(this.pos.y + 0.6),
+      this.element,
+      40,
+      2.4,
+      0.2,
+    );
+    G.fx.marks.add(MARK.wave, this.pos.x, this.pos.z, T.radius, E.color, 0.5);
+    for (const f of [...G.foesOf('ally')]) {
+      if (!f.alive || dist2(f.pos, this.pos) > T.radius + 4 * (f.isKnot ? 1 : 0)) continue;
+      G.fight.strike(G.player, f, {
+        power: f.maxHp * (f.isKnot ? T.knot : T.wild),
+        el: this.element,
+        will: 40,
+        push: 7,
+        quiet: true,
+        echo: true,
+      });
+    }
+    if (this.foe?.mode === 'hunt') this.foe.held(T.hold);
+    G.chain.add(3, 'giant' + i);
+    G.audio.cry(this, 1.1);
+  }
+  /* a friend of yours has got hold of it: no attacks, no shaking anyone off */
+  held(time) {
+    this.unwarn();
+    this.busy = Math.max(this.busy, time);
+    this.shakeT = Math.max(this.shakeT, time + 2);
+    this.rig.pose = 'dazed';
+    this.G.fight.later(time * 0.9, () => {
+      if (this.mode === 'hunt' && this.rig.pose === 'dazed') this.rig.pose = null;
+    });
+  }
   /* a blast of wind: it hardly hurts, but it scatters everyone in front */
   gust() {
     const M = TUNE.gust,
@@ -814,9 +1134,11 @@ export class Giant extends Actor {
         ? null
         : { x: P.pos.x, y: P.pos.y, z: P.pos.z, h: 1 };
     if (this.mode === 'hunt') this.hunt(dt, far);
+    if (this.mode === 'help') this.helping(dt);
     this.lean3(dt);
     if (this.free && this.mode === 'free' && far < 14) this.face(angleTo(this.pos, P.pos), dt, 0.6);
     if (far < 85) this.tick(dt);
+    if (this.hop > 0) this.pos.y = groundHeight(this.pos.x, this.pos.z) + this.hop;
     this.km.u.uBlink.value = this.mode === 'sleep' ? 1 : this.km.u.uBlink.value;
     this.hinges();
     if (far < 60) {

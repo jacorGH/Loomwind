@@ -8,7 +8,7 @@
 //   run = what it does. Return another list to show that next ("who steps back?")
 import * as THREE from '../three.js';
 import { ICON, icon } from './icons.js';
-import { openMap } from './map.js';
+import { pagesOf } from './pages.js';
 import { ELEMENTS, cssColor } from '../kin/elements.js';
 import { elementOf } from '../kin/genome.js';
 import { MOVES, moveName } from '../game/moves.js';
@@ -43,6 +43,7 @@ export class Ring {
     }
     if (G.frozen || G.player.down || G.bind.on) return;
     this.on = true;
+    G.ringUsed = true;
     if (way) this.at = WAY[way];
     this.build();
     this.app.ringOpened(settings.ringPauses);
@@ -323,7 +324,7 @@ const STANCES = {
 };
 /* places you can follow the thread to. Used by both modes */
 export function lanternItems(G) {
-  const busy = G.fighting || G.bossFight ? 'Not while a fight is on.' : '';
+  const busy = G.night ? 'Not during the Long Night.' : G.pinned ? 'Not while a fight is on.' : '';
   return [[-1, 'Lanternroot'], ...G.save.lit.map(i => [i, G.world.shrines[i].name])].map(
     ([i, name]) => ({
       id: 'l' + i,
@@ -336,25 +337,29 @@ export function lanternItems(G) {
     }),
   );
 }
-export function pageItems(app, more = []) {
-  const ui = app.screens,
-    page = (id, ic, name, note, run) => ({
-      id,
-      icon: ic,
-      name,
-      note,
-      run: () => {
-        app.hold();
-        run();
-      },
-    });
-  return [
-    page('map', 'map', 'Map', 'Where everything is.', () => openMap(ui)),
-    ...more.map(m => page(...m)),
-    page('how', 'help', 'How to play', 'Every control and idea, with pictures.', () => ui.how()),
-    page('settings', 'gear', 'Settings', 'Sound, buttons, camera and saves.', () => ui.settings()),
-    page('menu', 'menu', 'Menu', 'Pause, or leave the forest.', () => ui.pause()),
-  ];
+export function pageItems(app) {
+  const list = pagesOf(app.screens).map(p => ({
+    id: p.id,
+    icon: p.icon,
+    name: p.name,
+    note: p.note,
+    count: p.badge || null,
+    run: () => {
+      app.hold();
+      p.run();
+    },
+  }));
+  list.push({
+    id: 'menu',
+    icon: 'menu',
+    name: 'Menu',
+    note: 'Pause, or leave the forest.',
+    run: () => {
+      app.hold();
+      app.screens.pause();
+    },
+  });
+  return list;
 }
 
 function storyRings(app) {
@@ -391,7 +396,7 @@ function storyRings(app) {
     .slice(0, MOST - walking.length)
     .map(k => {
       const room = s.skein.length < G.slots,
-        busy = G.fighting || G.bossFight;
+        busy = G.pinned;
       const it = {
         id: k.id,
         img: ui.P.of(k),
@@ -460,22 +465,7 @@ function storyRings(app) {
       id: 'pages',
       name: 'Pages',
       icon: 'book',
-      items: pageItems(app, [
-        [
-          'skein',
-          'hoop',
-          'Your skein',
-          'Look after your kin, and choose who walks.',
-          () => ui.skein(),
-        ],
-        [
-          'book',
-          'book',
-          'Pattern book',
-          'Kin you have met, elements and reactions.',
-          () => ui.book(),
-        ],
-      ]),
+      items: pageItems(app),
     },
   ];
 }

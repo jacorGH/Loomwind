@@ -4,8 +4,30 @@ import { settings } from './save.js';
 import { clamp, rand } from './util.js';
 
 const N = m => 440 * Math.pow(2, (m - 69) / 12);
+/* the root note and five-note scale of every place */
+const SCALES = {
+  hub: [50, [0, 2, 4, 7, 9]],
+  first: [50, [0, 2, 3, 7, 9]],
+  ember: [48, [0, 1, 5, 7, 8]],
+  tide: [53, [0, 2, 4, 7, 11]],
+  gale: [55, [0, 2, 5, 7, 9]],
+  stone: [46, [0, 3, 5, 7, 10]],
+  gate: [48, [0, 3, 5, 7, 10]],
+  hem: [45, [0, 2, 3, 7, 8]],
+};
 export class Audio {
   constructor() {
+    // a sound that goes wrong must never stop the game
+    for (const name of ['play', 'cry', 'loop', 'tick']) {
+      const run = this[name].bind(this);
+      this[name] = (...a) => {
+        try {
+          run(...a);
+        } catch (e) {
+          console.warn('sound:', name, name === 'tick' ? '' : a[0], e.message);
+        }
+      };
+    }
     this.ctx = null;
     this.ear = { x: 0, z: 0, yaw: 0 };
     this.loops = {};
@@ -17,6 +39,7 @@ export class Audio {
     this.step = 0;
     this.bar = 0;
     this.musicOn = false;
+    this.chain = 0; // set by the game: which step your chain is on
   }
   /* must be called from a tap: phones keep sound locked until then */
   unlock() {
@@ -195,6 +218,13 @@ export class Audio {
     s.stop(t + o.t + 0.03);
   }
 
+  /* note i of the scale of the place you are in, so that rewards always fit the music */
+  note(i, up = 0) {
+    const [root, sc] = SCALES[this.zone] || SCALES.first;
+    i = Math.round(i);
+    return N(root + 24 + 12 * (up + Math.floor(i / 5)) + sc[((i % 5) + 5) % 5]);
+  }
+
   play(name, o = {}) {
     if (!this.ctx || this.ctx.state !== 'running' || settings.sound <= 0) return;
     const now = this.ctx.currentTime,
@@ -207,6 +237,141 @@ export class Audio {
       Z = x => this.noise(x, d),
       r = rand(0.94, 1.06);
     switch (name) {
+      // ---------- the chain and what it earns you
+      case 'pick': {
+        const f = this.note(o.n || 0, 1);
+        T({ f, t: 0.16, v: 0.075, type: 'triangle' });
+        T({ f: f * 2.01, t: 0.1, v: 0.03 });
+        break;
+      }
+      case 'chain':
+        for (let i = 0; i < 2 + o.n; i++)
+          T({ f: this.note(o.n + i * 2, 1), t: 0.32, v: 0.1, type: 'triangle', at: i * 0.055 });
+        Z({ f: 1800, f2: 5200, t: 0.26, v: 0.1, q: 0.7 });
+        break;
+      case 'bank':
+        for (let i = 0; i < (o.n || 4); i++)
+          T({ f: this.note(i, 1), t: 0.2, v: 0.085, type: 'triangle', at: i * 0.045 });
+        T({ f: this.note(o.n || 4, 1), t: 0.7, v: 0.1, at: (o.n || 4) * 0.045 });
+        break;
+      case 'flare':
+        for (const [i, t] of [0, 2, 4, 5].entries())
+          T({ f: this.note(t, 1), t: 0.9, v: 0.1, type: 'triangle', at: i * 0.07 });
+        Z({ f: 600, f2: 6000, t: 0.9, v: 0.12, q: 0.5, a: 0.4 });
+        break;
+      case 'great':
+        for (const i of [0, 2, 4, 5, 7])
+          T({ f: this.note(i), t: 1.9, v: 0.13, type: 'sawtooth', lp: 1800, a: 0.12 });
+        T({ f: 60, f2: 34, t: 1.2, v: 0.6 });
+        Z({ f: 300, f2: 5200, t: 1.1, v: 0.3, q: 0.5, a: 0.5 });
+        break;
+      case 'lastHit':
+        T({ f: 92, f2: 38, t: 0.7, v: 0.6 });
+        Z({ f: 2600, f2: 300, t: 0.5, v: 0.24, q: 0.6 });
+        for (const [i, t] of [4, 7, 9].entries())
+          T({ f: this.note(t, 1), t: 1.1, v: 0.1, type: 'triangle', at: 0.05 + i * 0.05 });
+        break;
+      case 'zap':
+        Z({ f: 5200 * r, f2: 900, t: 0.2, v: 0.36, q: 0.8 });
+        T({ f: 1500 * r, f2: 120, t: 0.16, v: 0.2, type: 'sawtooth' });
+        break;
+      case 'guard':
+        T({ f: 330, f2: 300, t: 0.4, v: 0.2, type: 'triangle' });
+        T({ f: 497, t: 0.5, v: 0.13 });
+        Z({ f: 1900, t: 0.09, v: 0.2, q: 2 });
+        break;
+      case 'bell':
+        for (const [k, w] of [
+          [1, 0.16],
+          [2.76, 0.07],
+          [5.4, 0.03],
+        ])
+          T({ f: 660 * k, t: 1.1 / k, v: w });
+        break;
+      // ---------- finding things
+      case 'pot':
+        Z({ f: 2400 * r, f2: 700, t: 0.1, v: 0.3, q: 1.2 });
+        T({ f: 420 * r, f2: 170, t: 0.12, v: 0.26, type: 'triangle' });
+        Z({ f: 5200, t: 0.18, v: 0.07, q: 1.5, at: 0.05 });
+        break;
+      case 'pluck':
+        T({ f: this.note(2, 1) * r, t: 0.24, v: 0.1, type: 'triangle' });
+        Z({ f: 3000, f2: 5200, t: 0.12, v: 0.1, q: 0.8 });
+        break;
+      case 'glint':
+        T({ f: this.note(9 - Math.min(8, Math.round(o.n || 0)), 2), t: 0.5, v: 0.05 });
+        break;
+      case 'button':
+        for (const [i, t] of [0, 2, 4, 7].entries())
+          T({ f: this.note(t, 1), t: 0.4, v: 0.12, type: 'triangle', at: i * 0.075 });
+        break;
+      case 'bundle':
+        Z({ f: 500, f2: 1500, t: 0.2, v: 0.2, q: 0.7 });
+        T({ f: this.note(4, 1), t: 0.5, v: 0.1, type: 'triangle', at: 0.06 });
+        break;
+      case 'untie':
+        Z({ f: 900, f2: 3800, t: 0.3, v: 0.2, q: 0.9 });
+        T({ f: 260, f2: 520, t: 0.26, v: 0.1, type: 'triangle' });
+        break;
+      case 'bundleOpen':
+        for (const [i, t] of [0, 4, 5, 7, 9].entries())
+          T({ f: this.note(t, 1), t: 0.6, v: 0.11, type: 'triangle', at: i * 0.05 });
+        Z({ f: 1200, f2: 6000, t: 0.4, v: 0.16, q: 0.5 });
+        break;
+      // ---------- at home
+      case 'stitch':
+        for (let i = 0; i < 3; i++) Z({ f: 2600 + i * 500, t: 0.05, v: 0.2, q: 2, at: i * 0.07 });
+        for (const [i, t] of [0, 2, 4, 5].entries())
+          T({ f: this.note(t), t: 0.7, v: 0.11, type: 'triangle', at: 0.2 + i * 0.06 });
+        break;
+      case 'build':
+        for (let i = 0; i < 5; i++) {
+          T({ f: 190 + i * 22, f2: 120, t: 0.1, v: 0.3, type: 'triangle', at: i * 0.13 });
+          Z({ f: 1500, t: 0.05, v: 0.2, q: 1.5, at: i * 0.13 });
+        }
+        for (const [i, t] of [0, 2, 4, 7].entries())
+          T({ f: this.note(t), t: 1.2, v: 0.12, type: 'triangle', at: 0.72 + i * 0.07 });
+        break;
+      case 'shutter':
+        Z({ f: 3400, t: 0.04, v: 0.3, q: 2.2 });
+        Z({ f: 2100, t: 0.06, v: 0.3, q: 1.8, at: 0.09 });
+        T({ f: this.note(4, 1), t: 0.4, v: 0.06, type: 'triangle', at: 0.12 });
+        break;
+      case 'wish':
+        for (const [i, t] of [4, 2, 5, 7].entries())
+          T({ f: this.note(t, 1), t: 0.5, v: 0.12, type: 'triangle', at: i * 0.09 });
+        T({ f: this.note(0), t: 1, v: 0.1, at: 0.27 });
+        break;
+      case 'purr':
+        for (let i = 0; i < 9; i++)
+          T({
+            f: 74 + 8 * Math.sin(i),
+            t: 0.07,
+            v: 0.26,
+            type: 'triangle',
+            at: i * 0.062,
+            lp: 420,
+          });
+        break;
+      case 'eat':
+        for (let i = 0; i < 3; i++)
+          Z({ f: 900 + 300 * i, f2: 500, t: 0.07, v: 0.24, q: 1.4, at: i * 0.13 });
+        break;
+      case 'boon':
+        for (const [i, t] of [0, 4, 7, 9].entries())
+          T({ f: this.note(t), t: 1.3, v: 0.11, type: 'triangle', at: i * 0.09 });
+        Z({ f: 800, f2: 4200, t: 0.8, v: 0.1, q: 0.5, a: 0.3 });
+        break;
+      case 'door':
+        T({ f: 70, f2: 46, t: 1, v: 0.4 });
+        Z({ f: 240, f2: 900, t: 1, v: 0.26, q: 0.6, a: 0.3 });
+        for (const [i, t] of [0, 2].entries())
+          T({ f: this.note(t), t: 1.4, v: 0.08, at: 0.4 + i * 0.2 });
+        break;
+      case 'wave0':
+        T({ f: 146, f2: 110, t: 0.6, v: 0.24, type: 'sawtooth', lp: 700 });
+        T({ f: 110, t: 0.9, v: 0.3, at: 0.18 });
+        break;
       case 'tap':
         T({ f: 660 * r, f2: 880, t: 0.07, v: 0.16, type: 'triangle' });
         break;
@@ -730,16 +895,8 @@ export class Audio {
     const S = this.step,
       B = this.bar,
       h = this.heat,
-      Z = {
-        hub: [50, [0, 2, 4, 7, 9]],
-        first: [50, [0, 2, 3, 7, 9]],
-        ember: [48, [0, 1, 5, 7, 8]],
-        tide: [53, [0, 2, 4, 7, 11]],
-        gale: [55, [0, 2, 5, 7, 9]],
-        stone: [46, [0, 3, 5, 7, 10]],
-        gate: [48, [0, 3, 5, 7, 10]],
-        hem: [45, [0, 2, 3, 7, 8]],
-      }[this.zone] || [50, [0, 2, 3, 7, 9]],
+      Z = SCALES[this.zone] || SCALES.first,
+      hot = this.chain, // 0..4: a long chain adds its own voices
       root = Z[0],
       sc = Z[1],
       nt = (i, o = 0) => root + 12 * (1 + o) + sc[((i % 5) + 5) % 5] + 12 * Math.floor(i / 5),
@@ -785,6 +942,15 @@ export class Audio {
           this.mus,
         );
       }
+      if (hot > 0 && (S % 4 === 2 || (hot > 1 && S % 2 === 0)))
+        this.sample(
+          this.kalB,
+          440,
+          nt(chord + [0, 2, 4, 5, 7, 5, 4, 2][(S >> 1) % 8], 1),
+          t,
+          0.07 + hot * 0.018,
+        );
+      if (hot > 2 && S % 4 === 0) this.drum('rim', t, 0.1 + hot * 0.02);
       if (h > 1.05 && S % 2)
         this.sample(this.pluckB, 220, nt(chord + [0, 2, 4, 2][(S >> 1) % 4], 1), t, 0.13, 4200);
     } else if (this.zone !== 'hem' && B % 8 > 3 && (S === 0 || S === 10)) this.drum('low', t, 0.13);

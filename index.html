@@ -11,18 +11,25 @@
 <meta name="apple-mobile-web-app-title" content="Loomwild">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="format-detection" content="telephone=no">
+<!-- what shows when somebody shares the link -->
+<meta property="og:type" content="website">
+<meta property="og:title" content="Loomwild">
+<meta property="og:description" content="Walk a fading forest with a skein of elemental kin. Bind them with thread, raise them, and weave two into one.">
+<meta property="og:image" content="icons/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="preload" href="fonts/milonga.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/more.css">
 </head>
 <body>
 <canvas id="game" aria-label="Loomwild"></canvas>
 <div class="vig"></div>
 <div id="ui"></div>
 <div id="screens"></div>
-<div class="loading" id="loading"><h1>Loomwild</h1><div class="spindle"><i id="bar" style="transform:scaleX(0)"></i></div><p id="what">Finding the thread</p></div>
+<div class="loading" id="loading"><img class="emblem" src="icons/emblem.webp" alt="" width="760" height="548"><h1>Loomwild</h1><div class="spindle"><i id="bar" style="transform:scaleX(0)"></i></div><p id="what">Finding the thread</p></div>
 <noscript><p style="position:fixed;inset:0;z-index:99;display:grid;place-items:center;background:#171C47;color:#F3E7CB">Loomwild needs JavaScript turned on.</p></noscript>
 <script type="module" src="js/main.js"></script>
 </body>

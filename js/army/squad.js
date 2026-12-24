@@ -38,7 +38,10 @@ export class Squad {
     this.threads = threadsOf(this.el);
     this.power = s.power * (1 + 0.85 * woven); // one woven kinling is worth more than the two it took
     this.hearts =
-      ARMY.hearts[stage - 1] + (woven ? 1 : 0) + (this.threads.includes('stone') ? 1 : 0);
+      ARMY.hearts[stage - 1] +
+      (woven ? 1 : 0) +
+      (this.threads.includes('stone') ? 1 : 0) +
+      this.A.G.perk('kinHearts');
     this.strength = 1 + woven + (stage > 2 ? 1 : 0);
     this.pace = clamp(s.speed / 5.7, 0.86, 1.14);
     this.scale =

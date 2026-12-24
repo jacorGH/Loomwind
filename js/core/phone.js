@@ -1,6 +1,31 @@
 // PHONE — the manners a game needs on an iPhone or Android: no zooming, no bouncing,
 // no text selection, screen stays on, plays offline, tells you when there is an update.
 
+import { isIOS } from './util.js';
+
+/* A short buzz. Android has a real switch for it. On iPhones a hidden toggle does the trick from
+   iOS 17.4 to 26.4. After that Apple closed the door, and nothing happens. */
+let toggle = null;
+export function buzz(pattern) {
+  if (navigator.vibrate) {
+    try {
+      navigator.vibrate(pattern);
+    } catch {
+      /* not allowed right now */
+    }
+    return;
+  }
+  if (!isIOS) return;
+  if (!toggle) {
+    toggle = document.createElement('label');
+    toggle.style.cssText = 'position:fixed;left:-99px;opacity:0;pointer-events:none';
+    toggle.setAttribute('aria-hidden', 'true');
+    toggle.innerHTML = '<input type="checkbox" switch tabindex="-1">';
+    document.body.append(toggle);
+  }
+  toggle.click();
+}
+
 export function phoneManners() {
   const stop = e => e.preventDefault(),
     inField = e => /INPUT|TEXTAREA/.test(e.target.tagName);
@@ -36,7 +61,11 @@ export function phoneManners() {
     'touchend',
     e => {
       const n = performance.now();
-      if (n - last < 320 && !inField(e) && !e.target.closest?.('button, .btn, a, label, input'))
+      if (
+        n - last < 320 &&
+        !inField(e) &&
+        !e.target.closest?.('button, .btn, a, label, input, summary')
+      )
         stop(e);
       last = n;
     },

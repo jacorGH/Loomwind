@@ -9,6 +9,7 @@ import * as THREE from '../three.js';
 import { CLIPS } from './crowd.js';
 import { groundHeight } from '../world/ground.js';
 import { ELEMENTS, threadsOf } from '../kin/elements.js';
+import { MARK } from '../game/fx.js';
 import { ARMY } from '../config.js';
 import { clamp, damp, rand, TAU, turnTo, angleTo, dist2 } from '../core/util.js';
 
@@ -179,6 +180,21 @@ export class Kinling {
       return;
     }
     G.fx.dust(p, 3, 1.1);
+    G.finds.smash(p.x, p.z, 0.75); // gourds and cotton do not mind what hits them
+    const thump = G.perk('landing');
+    if (thump && tg?.alive && !tg.isCocoon) {
+      G.fx.marks.add(MARK.wave, p.x, p.z, 1.9, ELEMENTS[this.element].glow, 0.3);
+      G.fight.within('ally', p.x, p.z, 1.9, f =>
+        G.fight.strike(this, f, {
+          power: this.power * ARMY.bite * 0.9 * thump,
+          el: null,
+          will: 6,
+          push: 2,
+          quiet: true,
+          echo: true,
+        }),
+      );
+    }
     if (tg?.alive && tg.isCocoon) return this.take(tg);
     if (tg?.alive) {
       // the first bite of a thrown kinling is a good one
@@ -188,6 +204,7 @@ export class Kinling {
           el: this.element,
           will: 12,
           push: 2,
+          kind: 'throw',
         });
       if (tg.alive) {
         this.tg = tg;
@@ -251,6 +268,7 @@ export class Kinling {
     this.goneTo = 0;
     this.G.fx.silk(this.pos, 8, 1.6, 0.2);
     this.G.audio.play('rewind', { at: this.pos });
+    this.G.tell('rewound');
   }
 
   /* ============================== each step ============================== */

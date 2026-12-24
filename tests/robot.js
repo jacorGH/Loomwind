@@ -1,14 +1,18 @@
 // ROBOT — a pretend player with ordinary reflexes. It walks the whole slice from New game to the
 // ending: fights, dodges, binds, weaves, opens the gate and faces the Warden.
+// It spends its tufts on stitches as it goes. With { night: true } it walks a Long Night instead.
 // playthrough.py loads it. It is never part of the game itself.
 import { SPOTS, ZONES } from '../js/world/layout.js';
 import { Q } from '../js/game/story.js';
-import { weave, threadList, elementOf } from '../js/kin/genome.js';
+import { weave, threadList, elementOf, wildKin } from '../js/kin/genome.js';
+import { nextStitch } from '../js/ui/tapestry.js';
+import { Night } from '../js/game/night.js';
 import { FRAME, gap, luck, makeLegs, inMark } from './walk.js';
 
 const REACTION = 0.32; // seconds before it notices a red mark
 
-export function makeRobot(app, { seed = 1, skill = 0.4, starter = 'brandle' } = {}) {
+export function makeRobot(app, o = {}) {
+  const { seed = 1, skill = 0.4, starter = 'brandle', night = false, level = 6 } = o;
   const G = app.G,
     log = [],
     say = text => log.push(`${clock.toFixed(1).padStart(6)}s  ${text}`),
@@ -21,6 +25,8 @@ export function makeRobot(app, { seed = 1, skill = 0.4, starter = 'brandle' } = 
     hurt = 0,
     falls = 0,
     calmSince = 0,
+    stitches = 0,
+    room = 0,
     wasCalm = null;
   const seen = new Map(); // red marks it has made up its mind about
   luck(seed);
@@ -78,13 +84,35 @@ export function makeRobot(app, { seed = 1, skill = 0.4, starter = 'brandle' } = 
     G.skein.forEach((c, i) => {
       if (c.ready && d < 9 && Math.random() < FRAME * 1.6) G.callKin(i);
     });
-    if (G.rallyT <= 0 && G.skein.some(c => c.alive && c.hp / c.maxHp < 0.35)) G.rally();
+    if (G.chain.flare >= 1 && G.chain.worthIt() && Math.random() < FRAME * 0.8) G.rally();
+    else if (G.rallyT <= 0 && G.skein.some(c => c.alive && c.hp / c.maxHp < 0.35)) G.rally();
     if (d < 2.4 + foe.radius) {
       if (Math.random() < 0.9) P.attack();
       if (P.swing) return true;
     }
     push(foe.pos.x, foe.pos.z);
     return true;
+  }
+
+  /* ---------- tufts are for spending ---------- */
+  function sew() {
+    const q = nextStitch(G);
+    if (!q || !G.loot.pay(q.cost)) return;
+    G.save.talents[q.t.id] = (G.save.talents[q.t.id] || 0) + 1;
+    G.perks.refresh();
+    stitches++;
+  }
+  /* cards to choose from, and any other page that is in the way */
+  function pages() {
+    const cards = [...document.querySelectorAll('.pickcard:not(.off)')],
+      more = document.querySelector('[data-more]');
+    if (!cards.length && more) more.click();
+    else if (cards.length) {
+      const pick = cards[Math.floor(Math.random() * cards.length)],
+        soup = cards.find(c => /soup|Rest|Go home/.test(c.textContent));
+      if (more && /Move on/.test(more.textContent) && G.save.tufts < 60) more.click();
+      else (soup && G.player.hp < G.player.maxHp * 0.6 ? soup : pick).click();
+    } else if (!document.querySelector('.morning')) app.screens.cur && app.screens.back();
   }
 
   /* ---------- plans: what each step of the story asks for ---------- */
@@ -127,7 +155,24 @@ export function makeRobot(app, { seed = 1, skill = 0.4, starter = 'brandle' } = 
     if (P.hp < lastHp) hurt += lastHp - P.hp;
     lastHp = P.hp;
     if (G.frozen || G.paused || P.down) return;
+    if (night) {
+      if (G.night && G.night.depth !== room) {
+        room = G.night.depth;
+        say(
+          `room ${room} (${G.night.kind}, ${G.night.zone}): health ${Math.round((P.hp / P.maxHp) * 100)}%, foes level ${G.night.level}, boons ${G.night.boons.map(b => b.id + b.rank).join(' ')}`,
+        );
+      }
+      if (G.night && !dodging() && !fighting(true) && G.night.kind === 'hoard') {
+        const pot = G.finds.gourds.items
+          .filter(q => q.strewn && !q.off)
+          .sort((a, b) => gap([a.x, a.z], legs.here) - gap([b.x, b.z], legs.here))[0];
+        if (pot && gap([pot.x, pot.z], legs.here) < 1.7) P.attack();
+        else if (pot) push(pot.x, pot.z);
+      }
+      return;
+    }
     if (G.quest !== quest) newQuest();
+    if (!G.fighting) sew();
     if (near === 'Light the lantern') G.near.do();
     if (near === 'Rest' && G.save.spools < 2) {
       G.near.do();
@@ -148,6 +193,37 @@ export function makeRobot(app, { seed = 1, skill = 0.4, starter = 'brandle' } = 
       await app.play(true);
       G.pickStarter(starter);
       G.starterShow(false);
+      if (night) {
+        const s = G.save;
+        s.kin = ['brandle', 'rillet', 'zephare'].map(id => wildKin(id, level));
+        s.kin[2] = weave(s.kin[2], wildKin('cobblet', level), 1, { kept: 0.9 });
+        s.skein = s.kin.map(k => k.id);
+        s.level = level;
+        s.quest = G.quest = level < 8 ? Q.gate : Q.free;
+        if (level >= 8) s.flags.gate = s.flags.freed = s.flags.night = 1; // the Warden has been met
+        s.tufts = 40 * level;
+        G.perks.refresh();
+        while (nextStitch(G) && G.loot.has(nextStitch(G).cost)) sew();
+        G.syncSkein();
+        G.player.setLevel(level, true);
+        // no curtains and no pages: the robot answers right away, so a night takes seconds
+        G.hud.curtain = async mid => void (await mid?.());
+        G.hud.choose = async ({ cards, more }) => {
+          const can = cards.flatMap((c, i) =>
+              c.off || (c.price && !G.loot.has(c.price)) ? [] : [i],
+            ),
+            weak = G.player.hp < G.player.maxHp * 0.6,
+            heal = can.find(i => /soup|^Rest/.test(cards[i].name));
+          if (!can.length) return 'more';
+          if (weak && heal !== undefined) return heal;
+          if (more?.icon === 'door' && Math.random() < 0.4) return 'more';
+          return can[Math.floor(Math.random() * can.length)];
+        };
+        const N = new Night(G);
+        N.seed = seed * 7717;
+        N.begin();
+        return;
+      }
       G.advance(Q.walk);
       const fall = G.onFall.bind(G);
       G.onFall = () => {
@@ -162,10 +238,19 @@ export function makeRobot(app, { seed = 1, skill = 0.4, starter = 'brandle' } = 
         think();
         app.advance(FRAME);
         clock += FRAME;
-        if (G.paused) break;
+        if (G.paused) {
+          pages();
+          break;
+        }
+        if (G.night?.phase === 'dark' || G.night?.phase === 'over') break; // the curtain runs on real time
       }
-      const done = !!G.save.flags.freed && !G.frozen;
-      return { done, clock, falls, hurt: Math.round(hurt), log: log.splice(0) };
+      const s = G.save,
+        morning = document.querySelector('.morning'),
+        done = night ? !!morning : !!s.flags.freed && !G.frozen,
+        extra = night
+          ? `${s.night.best} rooms, ${s.stats.calmed} calmed, longest chain ${s.stats.chain}, ${s.stats.tufts || 0} tufts, ${s.moon} moonthread`
+          : `${stitches} stitches, ${s.stats.tufts || 0} tufts found, longest chain ${s.stats.chain || 0}, ${s.stats.wishes || 0} wishes, ${s.buttons.length} buttons`;
+      return { done, clock, falls, hurt: Math.round(hurt), extra, log: log.splice(0) };
     },
   };
 }

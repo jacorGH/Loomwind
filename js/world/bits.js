@@ -58,7 +58,7 @@ export class Grass {
       uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {}]),
       vertexShader: `attribute vec4 aP,aC; uniform float uTime,uWind; uniform vec3 uFocus; uniform vec3 uSunCol,uSkyCol; varying vec3 vC;
 #include <common>\n#include <fog_pars_vertex>\n${HUSHFN}
-void main(){ vec3 q=position; float s=aP.w; float a=aC.w*6.283; q.xz=mat2(cos(a),-sin(a),sin(a),cos(a))*q.xz; q*=s; vec3 w=aP.xyz+q; float h=position.y*s; float t=uTime*1.7+w.x*.35+w.z*.22; w.x+=(sin(t)+.5*sin(t*2.3+w.z))*.09*h*uWind; w.z+=cos(t*.8)*.06*h*uWind;
+void main(){ vec3 q=position; float s=aP.w*smoothstep(1.4,3.6,distance(aP.xyz,cameraPosition)); float a=aC.w*6.283; q.xz=mat2(cos(a),-sin(a),sin(a),cos(a))*q.xz; q*=s; vec3 w=aP.xyz+q; float h=position.y*s; float t=uTime*1.7+w.x*.35+w.z*.22; w.x+=(sin(t)+.5*sin(t*2.3+w.z))*.09*h*uWind; w.z+=cos(t*.8)*.06*h*uWind;
  vec2 d=w.xz-uFocus.xz; float k=smoothstep(1.1,.2,length(d))*h; w.xz+=normalize(d+1e-4)*k*.7; w.y-=k*.35; float e=distance(aP.xz,uFocus.xz); 
  float hz=hushAt(w.xz); vec3 c=hushPaint(aC.rgb,hz); vC=c*(.36+1.05*smoothstep(0.,.55,position.y))*(uSkyCol+uSunCol*.62)+vec3(1.,.95,.8)*waveEdge(w.xz)*.6*position.y;
  vec4 mvPosition=viewMatrix*vec4(w,1.); gl_Position=projectionMatrix*mvPosition; 
@@ -350,8 +350,8 @@ export class Glows {
       transparent: true,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
-      uniforms: { uTime: env.uTime, uHushC: env.uHushC, uWave: env.uWave },
-      vertexShader: `attribute vec4 aP,aC; varying vec2 vP; varying vec4 vC; uniform float uTime; ${HUSHFN} void main(){ vP=position.xy; vec4 mv=viewMatrix*vec4(aP.xyz,1.); float f=1.+.06*sin(uTime*3.+aP.x*3.)+.04*sin(uTime*7.3+aP.z*5.); mv.xy+=position.xy*aP.w*f; mv.z+=.35; gl_Position=projectionMatrix*mv; vC=aC; vC.a*=smoothstep(70.,20.,-mv.z)*(1.-hushAt(aP.xz)*.7); }`,
+      uniforms: { uTime: env.uTime, uHushC: env.uHushC, uWave: env.uWave, uNight: env.uNight },
+      vertexShader: `attribute vec4 aP,aC; varying vec2 vP; varying vec4 vC; uniform float uTime,uNight; ${HUSHFN} void main(){ vP=position.xy; vec4 mv=viewMatrix*vec4(aP.xyz,1.); float f=1.+.06*sin(uTime*3.+aP.x*3.)+.04*sin(uTime*7.3+aP.z*5.); mv.xy+=position.xy*aP.w*f; mv.z+=.35; gl_Position=projectionMatrix*mv; vC=aC; vC.a*=smoothstep(70.,20.,-mv.z)*(1.-hushAt(aP.xz)*.7)*(1.+uNight*.7); }`,
       fragmentShader: `varying vec2 vP; varying vec4 vC; void main(){ float d=1.-min(1.,length(vP)); gl_FragColor=vec4(vC.rgb*vC.a*(d*d*.8+pow(d,6.)*.9),1.); \n#include <colorspace_fragment>\n}`,
     });
     this.mesh = new THREE.Mesh(q, m);

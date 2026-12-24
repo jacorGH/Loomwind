@@ -21,7 +21,9 @@ export class ArmyHud {
     const Q = hud.q,
       h = hud.h;
     h.classList.add('army');
-    this.old = { atk: Q.atk.innerHTML, bind: Q.bind.innerHTML };
+    this.old = { atk: Q.atk.innerHTML, bind: Q.bind.innerHTML, rally: Q.rally.innerHTML };
+    Q.rally.innerHTML = `${ICON.giant}<i class="flare-ring"></i>`;
+    Q.rally.setAttribute('aria-label', 'Call a giant');
     Q.atk.innerHTML = ICON.throw;
     Q.atk.setAttribute('aria-label', 'Throw a kinling');
     Q.bind.innerHTML = ICON.horn;
@@ -49,6 +51,8 @@ export class ArmyHud {
     Q.atk.setAttribute('aria-label', 'Attack');
     Q.bind.innerHTML = this.old.bind;
     Q.bind.setAttribute('aria-label', 'Bind');
+    Q.rally.innerHTML = this.old.rally;
+    Q.rally.setAttribute('aria-label', 'Rally your skein');
     Q.count = $(Q.bind, '.count');
     this.charge.remove();
     this.pips.remove();
@@ -249,16 +253,7 @@ export class ArmyHud {
         id: 'pages',
         name: 'Pages',
         icon: 'book',
-        items: pageItems(app, [
-          [
-            'squads',
-            'flock',
-            'Your army',
-            'Every squad, and who walks with you.',
-            () => ui.skein(),
-          ],
-          ['book', 'book', 'Pattern book', 'Elements and what they do together.', () => ui.book()],
-        ]),
+        items: pageItems(app),
       },
     ];
   }

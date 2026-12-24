@@ -51,6 +51,7 @@ export class Fight {
     return this.G.foesOf(team);
   }
   within(team, x, z, r, fn) {
+    if (team === 'ally') this.G.finds.smash(x, z, r);
     for (const f of this.foes(team))
       if (f.alive && Math.hypot(f.pos.x - x, f.pos.z - z) < r + f.radius) fn(f);
   }
@@ -68,7 +69,7 @@ export class Fight {
       }
       if (tgt.mercy > 0) return 0;
     }
-    const ally = tgt.team === 'wild';
+    const ally = tgt.team === 'wild'; // is this one of your side's hits?
     let d = o.power * (1 + rand(-FIGHT.vary, FIGHT.vary)),
       m = o.el ? matchup(o.el, tgt.element || 'prism', FIGHT.strong, FIGHT.weak) : 1;
     if (tgt.isPlayer) m = 1;
@@ -76,12 +77,19 @@ export class Fight {
     d *= 100 / (100 + tgt.guard * (tgt.st.guardDown > 0 ? 2.5 : 5.5));
     if (src?.st?.weaken > 0) d *= 0.62;
     if (tgt.dazed > 0) d *= FIGHT.dazeTake;
+    if (tgt.ward > 0) d *= 0.35; // a warded champion, until its guard breaks
     if (tgt.st.shield > 0) d *= COMPANION.rally.take;
     if (src?.has?.('undertow') && tgt.mark) d *= 1.3;
     if (tgt.isPlayer && G.skeinHas('bulwark')) d *= 0.86;
-    if (tgt.team === 'ally' && !tgt.isPlayer) d *= COMPANION.tough;
-    const crit = ally && (o.crit || Math.random() < FIGHT.crit);
+    if (tgt.team === 'ally' && !tgt.isPlayer)
+      d *= COMPANION.tough * (1 - Math.min(0.7, G.perk('kinTough'))) * G.perks.ease.harm;
+    const crit = ally && (o.crit || Math.random() < FIGHT.crit + G.perk('crit'));
     if (crit) d *= FIGHT.critMul;
+    if (ally) d *= G.perks.might(src, tgt);
+    if (tgt.isPlayer) {
+      d = G.perks.soak(d, src);
+      if (!d) return 0;
+    }
     d = Math.max(1, Math.round(d));
     tgt.hp = Math.max(0, tgt.hp - d);
     tgt.lastHit = 0;
@@ -89,7 +97,7 @@ export class Fight {
     const c = tgt.center(a1).clone(),
       from = src ? Math.atan2(tgt.pos.x - src.pos.x, tgt.pos.z - src.pos.z) : 0;
     // show it
-    if (tgt.isPlayer) G.player.hurt(d, from);
+    if (tgt.isPlayer) G.player.hurt(d, from, src);
     else {
       tgt.rig.hit(Math.cos(from - tgt.yaw) > 0 ? -1 : 1);
       if (!(tgt.st.freeze > 0)) tgt.km.u.uFlash.value = 0.85;
@@ -127,6 +135,7 @@ export class Fight {
       if (tgt.will <= 0) this.daze(tgt);
     }
     if (o.el && o.mark !== false && tgt.hp > 0) this.cling(src, tgt, o.el, o.base || o.power);
+    if (ally) G.perks.landed(src, tgt, o);
     if (tgt.hp <= 0) G.felled(tgt, src);
     else tgt.onHurt?.(src, d);
     return d;
@@ -186,7 +195,7 @@ export class Fight {
   /* the simple effect each element has on contact */
   touch(src, t, el, power) {
     const s = t.st,
-      k = t.isBoss ? 0.4 : 1,
+      k = t.isBoss || t.king ? 0.4 : 1,
       long = src?.has?.('kindle') ? 2 : 1;
     if (!s) return;
     if (el === 'ember' || el === 'magma') {
@@ -217,8 +226,9 @@ export class Fight {
       E = ELEMENTS[id],
       c = tgt.center(a2).clone(),
       team = src?.team || 'ally',
-      k = tgt.isBoss ? 0.4 : 1,
-      p = power * R.power;
+      k = tgt.isBoss || tgt.king ? 0.4 : 1,
+      p = power * R.power * (team === 'ally' ? 1 + G.perk('react') : 1);
+    if (team === 'ally') G.chain.add(3, 'react');
     G.hud.shout(R.name, c, '#' + E.color.toString(16).padStart(6, '0'), true);
     G.audio.play('react', { at: c, el: id });
     G.fx.burst(c, id, 26, 1.35);
@@ -268,7 +278,7 @@ export class Fight {
     }
     if (id === 'frost') {
       hit(tgt);
-      if (tgt.isBoss) tgt.st.slow = 3;
+      if (tgt.isBoss || tgt.king) tgt.st.slow = 3;
       else {
         tgt.st.freeze = R.freeze;
         tgt.busy = 0;
@@ -380,6 +390,13 @@ export class Fight {
     return M.dur;
   }
   hitWith(c, t, k, mul, will, o = {}) {
-    return this.strike(c, t, { power: k.power * mul, base: k.power, el: k.el, will, ...o });
+    return this.strike(c, t, {
+      power: k.power * mul,
+      base: k.power,
+      el: k.el,
+      will,
+      move: true,
+      ...o,
+    });
   }
 }

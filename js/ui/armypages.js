@@ -5,8 +5,7 @@ import { giftLine } from '../army/tale.js';
 import { ELEMENTS, cssColor, threadsOf } from '../kin/elements.js';
 import { elementOf, stageOf, xpNeed, GROWTH } from '../kin/genome.js';
 import { TRAITS } from '../game/moves.js';
-import { TITLE } from '../config.js';
-import { $, $$, clamp, el, esc } from '../core/util.js';
+import { $, $$, clamp, el, esc, listOf } from '../core/util.js';
 
 /* ============================== every squad ============================== */
 export function openSquads(ui) {
@@ -263,7 +262,8 @@ export function openSquadLoom(ui) {
 export function armyEnding(ui) {
   const { stats, played } = ui.G.save,
     A = ui.G.army,
-    one = (name, n) => `<span>${name} <b>${n}</b></span>`;
+    one = (name, n) => `<span>${name} <b>${n}</b></span>`,
+    tied = A.giants.filter(g => !g.won).map(g => g.def.name);
   const page = el(
     'div',
     'screen pause end',
@@ -278,7 +278,11 @@ export function armyEnding(ui) {
         ${one('Woven', stats.woven)}
         ${one('Minutes', Math.max(1, Math.round(played / 60)))}
       </p>
-      <p class="note">This is the end of the first slice of Giants mode in ${TITLE}. Thank you for playing.</p>
+      <p class="note">${
+        tied.length
+          ? `${listOf(tied)} ${tied.length > 1 ? 'are' : 'is'} still tied down, out in the far glades. Bring everybody.`
+          : 'Any of them will spar with you, if you ask.'
+      } Thank you for playing.</p>
       <button class="btn">Keep exploring</button>
     </div>`,
   );

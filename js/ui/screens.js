@@ -5,13 +5,16 @@ import { ICON, icon } from './icons.js';
 import { openLoom } from './loom.js';
 import { openSkein, openBook } from './kinpages.js';
 import { openSquads, openSquadLoom } from './armypages.js';
+import { pagesOf } from './pages.js';
+import { openHow } from './howpage.js';
+import { purse } from './purse.js';
 import { ELEMENTS, cssColor } from '../kin/elements.js';
 import { SPECIES } from '../kin/species.js';
 import { DYES } from '../kin/human.js';
-import { elementOf, weave, speciesGene, makeKin, GROWTH } from '../kin/genome.js';
+import { elementOf, speciesGene, makeKin } from '../kin/genome.js';
 import { MOVES, moveName } from '../game/moves.js';
 import { giftLine } from '../army/tale.js';
-import { VERSION, TITLE, ARMY } from '../config.js';
+import { VERSION, TITLE, ARMY, DIFFICULTY } from '../config.js';
 import {
   settings,
   saveSettings,
@@ -22,8 +25,11 @@ import {
   lookIn,
   loadCopy,
 } from '../core/save.js';
-import { $, $$, el, esc, isIOS, standalone, angleTo } from '../core/util.js';
+import { $, $$, clamp, el, esc, isIOS, standalone } from '../core/util.js';
 import { groundHeight } from '../world/ground.js';
+import { SPOTS } from '../world/layout.js';
+import { darkness } from '../world/hours.js';
+import { Q } from '../game/story.js';
 
 const HOLD = 420; // how long a press-and-hold takes, in milliseconds
 const GUARD = 350; // taps just outside a new panel are ignored for this long
@@ -252,6 +258,9 @@ export class Screens {
   book() {
     openBook(this);
   }
+  how() {
+    openHow(this);
+  }
 
   /* ============================== title ============================== */
   title() {
@@ -273,9 +282,20 @@ export class Screens {
       </div>
       <nav>
         ${mode('story', 'Story', story ? `Continue at level ${story.level}` : 'Bind wild kin and free the Warden', !!story, story || !army)}
+        ${
+          story?.flags.night
+            ? `<button class="btn ghost" data-a="night"><span><b>The Long Night</b><small>${
+                story.night.run
+                  ? 'Carry on where you left it'
+                  : story.night.best
+                    ? `Your best: ${story.night.best} rooms`
+                    : 'Room after room in the dark'
+              }</small></span></button>`
+            : ''
+        }
         ${mode('giants', 'Giants', army ? `Continue with ${count} kinlings` : 'Lead an army against giants', !!army, !story && army)}
-        <button class="btn ghost" data-a="lab">Merge lab</button>
-        <div class="mode">
+        <div class="mode trio3">
+          <button class="btn ghost" data-a="lab">Merge lab</button>
           <button class="btn ghost" data-a="how">How to play</button>
           <button class="btn ghost" data-a="settings">Settings</button>
         </div>
@@ -299,6 +319,7 @@ export class Screens {
       if (!a) return;
       this.snd('tap');
       if (a === 'story') this.app.play(!story, 'story');
+      if (a === 'night') this.app.play(false, 'story').then(() => this.app.hud.openNight());
       if (a === 'giants') this.app.play(!army, 'giants');
       if (a.endsWith('-new')) startOver(a.replace('-new', ''));
       if (a === 'lab') this.loom(true);
@@ -335,47 +356,80 @@ export class Screens {
 
   /* ============================== in-game menu ============================== */
   pause() {
-    const row = (a, ic, text) =>
-      `<button class="btn ${a === 'resume' ? '' : 'ghost'}" data-a="${a}">${icon(ic)}${text}</button>`;
+    const list = pagesOf(this);
+    const tile =
+      p => `<button class="patch" data-page="${p.id}">${icon(p.icon)}<span>${p.name}</span>
+        ${p.badge ? `<b class="badge">${p.badge}</b>` : ''}</button>`;
     const page = el(
       'div',
       'screen pause',
       `<div class="cloth">
         <h2>${TITLE}</h2>
-        <nav>
-          ${row('resume', 'play', 'Resume')}
-          ${this.G.army ? row('skein', 'flock', 'Your army') : row('skein', 'hoop', 'Your skein')}
-          ${row('book', 'book', 'Pattern book')}
-          ${row('how', 'help', 'How to play')}
-          ${row('settings', 'gear', 'Settings')}
-          ${row('leave', 'leave', 'Leave')}
-        </nav>
+        <div class="patches">${list.map(tile).join('')}</div>
+        <div class="btns">
+          <button class="btn ghost" data-a="leave">Leave</button>
+          <button class="btn" data-a="resume">Resume</button>
+        </div>
       </div>`,
     );
+    $(page, 'h2').after(purse(this.G.save));
     const leave = async () => {
       const text = this.G.bossFight
         ? this.G.army
           ? 'Your progress is saved. The giant will settle down, and the knots you undid stay undone.'
           : 'Your progress is saved, but the Warden will have to be faced again from the start.'
-        : 'Your progress is saved. You can pick up from here any time.';
+        : this.G.night
+          ? 'The night waits for you. You can carry on from the start of this room.'
+          : 'Your progress is saved. You can pick up from here any time.';
       if (await this.ask('Leave the forest?', text, 'Leave', 'Stay')) this.app.leave();
     };
     page.onclick = e => {
       if (e.target === page && performance.now() - page.since > GUARD) return this.back();
-      const a = e.target.closest('[data-a]')?.dataset.a;
-      if (!a) return;
+      const a = e.target.closest('[data-a]')?.dataset.a,
+        id = e.target.closest('[data-page]')?.dataset.page;
+      if (!a && !id) return;
       this.snd('tap');
+      if (id) list.find(p => p.id === id).run();
       if (a === 'resume') this.back();
-      if (a === 'skein') this.skein();
-      if (a === 'book') this.book();
-      if (a === 'how') this.how();
-      if (a === 'settings') this.settings();
       if (a === 'leave') leave();
     };
-    this.open(page);
+    // stitches may have been sewn since: count again when you come back to this page
+    const enter = again => {
+      if (!again) return;
+      $(page, '.purse').replaceWith(purse(this.G.save));
+      for (const p of pagesOf(this)) {
+        const b = $(page, `[data-page="${p.id}"] .badge`);
+        if (b) b.hidden = !p.badge;
+        if (b) b.textContent = p.badge;
+      }
+    };
+    this.open(page, { enter });
   }
 
   /* ============================== choosing your first kin ============================== */
+  /* From which side you can see one of the four best: outside of the circle they sit in, with nobody
+     standing in between. view = how far away the camera stands, aside = how far to the right */
+  clearView(s, view, aside) {
+    const G = this.G,
+      p = s.km.group.position,
+      out = Math.atan2(p.x - SPOTS.loom[0], p.z - SPOTS.loom[1]),
+      others = [G.player.pos, ...G.npcs.map(n => n.group.position)].concat(
+        G.starters.filter(q => q !== s).map(q => q.km.group.position),
+      );
+    const room = a => {
+      const dx = Math.sin(a) * view + Math.cos(a) * aside,
+        dz = Math.cos(a) * view - Math.sin(a) * aside,
+        far = dx * dx + dz * dz;
+      return Math.min(
+        ...others.map(q => {
+          const t = clamp(((q.x - p.x) * dx + (q.z - p.z) * dz) / far, 0, 1.1);
+          return Math.hypot(q.x - p.x - dx * t, q.z - p.z - dz * t);
+        }),
+      );
+    };
+    const turns = [0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9, 1.2, -1.2].map(t => out + t);
+    return turns.find(a => room(a) > 1.05) ?? turns.sort((a, b) => room(b) - room(a))[0];
+  }
   starter(ids) {
     return new Promise(res => {
       const G = this.G,
@@ -408,17 +462,32 @@ export class Screens {
         $(page, '.btn').textContent = this.G.army
           ? `Set out with ${ARMY.start} ${S.name}s`
           : `Walk with ${S.name}`;
-        // move the camera over to it
+        // move the camera over to it, and have it look back at you
         const s = G.starters[i],
           p = s.km.group.position,
-          a = angleTo(p, G.player.pos) + 0.35,
           y = groundHeight(p.x, p.z),
-          tall = innerHeight > innerWidth;
+          tall = innerHeight > innerWidth,
+          view = tall ? 3.9 : 3.1,
+          { fov } = this.app.camera,
+          box = $(page, '.cloth').getBoundingClientRect(),
+          left = box.left > innerWidth - box.right;
+        // sideways, the panel covers one half: step aside until it is in the middle of the other one
+        const middle = tall
+            ? 0.5
+            : (left ? box.left / 2 : (box.right + innerWidth) / 2) / innerWidth,
+          wide = 2 * Math.tan((fov * Math.PI) / 360) * view * (innerWidth / innerHeight),
+          aside = (0.5 - middle) * wide,
+          a = this.clearView(s, view, aside),
+          ox = p.x + Math.cos(a) * aside,
+          oz = p.z - Math.sin(a) * aside;
+        for (const q of G.starters) q.watch = null;
+        s.watch = { x: ox + Math.sin(a) * view, z: oz + Math.cos(a) * view };
         G.cam.shot = {
           t: 0,
           in: 0.55,
-          from: new THREE.Vector3(p.x + Math.sin(a) * 3.9, y + 1.5, p.z + Math.cos(a) * 3.9),
-          at: new THREE.Vector3(p.x, y + (tall ? -0.25 : 0.15), p.z),
+          from: new THREE.Vector3(ox + Math.sin(a) * view, y + 1.5, oz + Math.cos(a) * view),
+          // upright, the panel covers the lower half, and even more of it on a small phone
+          at: new THREE.Vector3(ox, y + (!tall ? 0.3 : innerHeight < 700 ? -0.42 : -0.25), oz),
         };
         s.rig.play('cheer', 1);
         this.app.audio.cry(s.c, 0.8);
@@ -443,88 +512,6 @@ export class Screens {
     });
   }
 
-  /* ============================== how to play ============================== */
-  how(giants = !!this.G.army) {
-    const L = settings.leftHanded,
-      hybrid = weave(makeKin(speciesGene('brandle'), 4), makeKin(speciesGene('cobblet'), 4), 5);
-    const sample = (id, stage) => makeKin(speciesGene(id), GROWTH.stageAt[stage - 1]);
-    const pic = (id, stage = 2) =>
-      `<img alt="${SPECIES[id].name}" data-kin="${id}" data-stage="${stage}" src="${this.P.get(speciesGene(id), stage)}">`;
-    const step = (art, head, text) =>
-      `<div class="step"><span class="ico">${art}</span><span><b>${head}</b>${text}</span></div>`;
-    const tabs = `<div class="seg" role="group" aria-label="Mode">
-        <button data-how="story" class="${giants ? '' : 'on'}">Story</button>
-        <button data-how="giants" class="${giants ? 'on' : ''}">Giants</button>
-      </div>`;
-    const everywhere = `<h3>Finding your way</h3>
-      ${step(ICON.ring, 'The ring', 'Swipe two thumbs the same way, or tap the small ring button. Swipe sideways to spin it, up or down for another ring, and tap what sits under the clasp.')}
-      ${step(ICON.map, 'The map', 'Tap the little map to open the big one. Tap a lit lantern there to follow the thread to it.')}`;
-    const story = `<h3>Moving</h3>
-      ${step(ICON.walk, 'Walk and look', `Drag on the ${L ? 'right' : 'left'} to walk, on the ${L ? 'left' : 'right'} to look around. Tap a foe to keep your eyes on it.`)}
-
-      <h3>Fighting</h3>
-      ${step(ICON.staff, 'Swing', 'Tap for a three-hit combo, or hold to keep swinging. The third hit is the heavy one.')}
-      ${step(ICON.dodge, 'Dodge', 'Red on the ground means a blow is coming. Roll through it at the last moment and time slows down.')}
-      ${step(pic('brandle'), 'Call your kin', 'Tap a hoop to use that kin\u2019s move. Your staff takes on its element for a while.')}
-      ${step(ICON.horn, 'Rally', 'Calls everyone back to you and shields them.')}
-
-      <h3>Elements</h3>
-      ${step(ICON.steam, 'Make them burst', 'Hit a foe with one element, then a different one. Ember then Tide bursts into Steam. The small mark over a foe shows what is clinging to it.')}
-
-      <h3>Binding</h3>
-      ${step(ICON.thread, 'Wind, then ease off', 'Hold to wind thread around a wild kin. When the ring turns red it is thrashing: let go, or the thread snaps. Tired and dazed kin wind much faster.')}
-
-      <h3>Growing and weaving</h3>
-      <div class="trio">${pic('brandle', 1)}${pic('brandle', 2)}${pic('brandle', 3)}</div>
-      <p>Kin grow twice, at levels ${GROWTH.stageAt[1]} and ${GROWTH.stageAt[2]}, and gain new features each time.</p>
-      <div class="trio sum">
-        ${pic('brandle')}<i>${ICON.plus}</i>${pic('cobblet')}<i>${ICON.loom}</i>
-        <img alt="${hybrid.name}" data-hybrid src="${this.P.of(hybrid)}">
-      </div>
-      <p>At the Loom, two kin become one. The first gives the body and the move. The second gives the
-        spirit: its colors, its features, and an echo of its own move. You can weave a hybrid again.</p>
-      ${everywhere}
-      <p class="note">Press and hold any kin on this page to see it up close.</p>`;
-    const army = `<h3>Leading</h3>
-      ${step(ICON.throw, 'Throw', 'Tap to throw a kinling at whatever the ring on the ground marks. Hold to keep throwing. With nobody at hand, the same button swings your staff.')}
-      ${step(pic('rillet'), 'Choose a squad', 'Tap a hoop to choose who you throw. Its number is how many are at hand.')}
-      ${step(ICON.horn, 'Call back', 'Everyone in earshot drops what they are doing and comes back. Balls of yarn wind themselves up again.')}
-      ${step(ICON.charge, 'Charge', 'Sends everyone close by at the nearest foe, knot or cocoon.')}
-      ${step(ICON.dodge, 'Dodge', 'Red on the ground means a blow is coming. Roll, and the whole crowd jumps with you.')}
-
-      <h3>Growing your army</h3>
-      ${step(ICON.carry, 'Carry cocoons home', 'There are more kinlings inside. The number shows how many it takes to carry one to the Loom, or to any lantern you have lit. Wild kin leave a cocoon too, once you calm them.')}
-      <div class="trio">${pic('zephare', 1)}${pic('zephare', 2)}${pic('zephare', 3)}</div>
-      <p>A squad levels up together, and grows at levels ${GROWTH.stageAt[1]} and ${GROWTH.stageAt[2]}. Grown ones can take more blows, and elders carry double.</p>
-      <div class="trio sum">
-        ${pic('brandle')}<i>${ICON.plus}</i>${pic('cobblet')}<i>${ICON.loom}</i>
-        <img alt="${hybrid.name}" data-hybrid src="${this.P.of(hybrid)}">
-      </div>
-      <p>At the Loom, two squads are woven two by two. One woven kinling is worth more than the pair it came
-        from, and only so many can walk with you.</p>
-
-      <h3>Giants</h3>
-      ${step(ICON.giant, 'Unpick the knots', 'Throw your army at the pale knots. When the last one comes undone the giant topples, and the golden crown knot opens for a few seconds. That is the time to charge.')}
-      ${step(ICON.horn, 'Before it shakes', 'When the horn button glows, it is about to shake everyone off. Call them back in time.')}
-      ${step(ICON.steam, 'Mix your elements', 'Two elements on one knot burst together. Send two squads at once.')}
-      ${step(ICON.ember, 'Mind who you send', 'Ember squads do not mind fire. Tide squads do not mind cold. Gale squads land on their feet, and stone squads take one more blow. A woven squad has the gifts of both.')}
-      ${everywhere}
-      <p class="note">Press and hold any kin on this page to see it up close.</p>`;
-    const page = this.sheet('How to play', tabs + (giants ? army : story));
-    page.addEventListener('click', e => {
-      const to = e.target.closest('[data-how]')?.dataset.how;
-      if (!to || (to === 'giants') === giants) return;
-      this.snd('tap');
-      this.drop(this.cur);
-      this.cur = null;
-      this.how(to === 'giants');
-    });
-    for (const img of $$(page, '[data-kin]'))
-      this.hold(img, sample(img.dataset.kin, +img.dataset.stage));
-    this.hold($(page, '[data-hybrid]'), hybrid);
-    this.open(page);
-  }
-
   /* ============================== settings ============================== */
   settings() {
     const slider = (key, name, min, max, step) =>
@@ -543,7 +530,9 @@ export class Screens {
         )
         .join('')}</div></div>`;
     const any = () => loadGame() || loadArmy();
+    const own = id => !DYES[id].cost || this.G.save.dyes.includes(id) || settings.cloak === id;
     const dyes = Object.entries(DYES)
+      .filter(([id]) => own(id))
       .map(
         ([id, d]) =>
           `<button data-dye="${id}" aria-label="${d.name}" class="${settings.cloak === id ? 'on' : ''}" style="--a:${cssColor(d.cloak)};--b:${cssColor(d.hem)}"></button>`,
@@ -555,6 +544,10 @@ export class Screens {
       `<h3>You</h3>
       <div class="opt"><span>Name</span><button class="btn ghost small" data-name>${esc(settings.name)}</button></div>
       <div class="opt"><span>Cloak dye</span><div class="dyes">${dyes}</div></div>
+
+      <h3>The forest</h3>
+      ${choice('difficulty', 'Difficulty', Object.fromEntries(Object.entries(DIFFICULTY).map(([id, d]) => [id, d.name])))}
+      <p class="note rough">${DIFFICULTY[settings.difficulty].text}</p>
 
       <h3>Sound and feel</h3>
       ${slider('music', 'Music', 0, 1, 0.05)}
@@ -581,8 +574,8 @@ export class Screens {
       ${choice('quality', 'Detail', { auto: 'Auto', high: 'High', low: 'Low' })}
 
       <h3>Saved games</h3>
-      <p>The story and Giants save by themselves on this phone. A copy holds both and lets you move them,
-        for example from Safari to the Home Screen app, which keeps its own save.</p>
+      <p>The story, Giants and your sampler save by themselves on this phone. A copy holds all three and lets
+        you move them, for example from Safari to the Home Screen app, which keeps its own save.</p>
       <div class="btns saves">
         <button class="btn ghost small" data-save="copy" ${any() ? '' : 'disabled'}>Save a copy</button>
         <button class="btn ghost small" data-save="load">Load a copy</button>
@@ -620,8 +613,8 @@ export class Screens {
     };
     const erase = async () => {
       const sure = await this.ask(
-        'Erase both games?',
-        'Your story and your army are lost: every kin, squad and lantern. This cannot be undone.',
+        'Erase everything?',
+        'Your story, your army and your sampler are lost: every kin, squad, lantern and patch. This cannot be undone.',
         'Erase',
         'Keep',
         true,
@@ -669,6 +662,7 @@ export class Screens {
       const seg = e.target.closest('[data-seg]'),
         dye = e.target.closest('[data-dye]');
       if (seg) choose(seg.dataset.seg, seg.dataset.v, [...seg.parentNode.children], seg);
+      if (seg) $(page, '.rough').textContent = DIFFICULTY[settings.difficulty].text;
       if (dye) choose('cloak', dye.dataset.dye, [...dye.parentNode.children], dye);
       if (e.target.closest('[data-name]')) rename();
       const save = e.target.closest('[data-save]')?.dataset.save;
@@ -688,7 +682,8 @@ export class Screens {
   lanterns(here) {
     const G = this.G,
       places = [[-1, 'Lanternroot'], ...G.save.lit.map(i => [i, G.world.shrines[i].name])];
-    if (places.length < 2) return false;
+    if (places.length < 2 && (G.army || G.quest < Q.gather)) return false;
+    const dark = darkness(G.save.clock) > 0.5;
     const row = ([i, name]) =>
       i === here
         ? `<button class="btn" data-i="${i}">${icon('rest')}Stay here</button>`
@@ -700,10 +695,15 @@ export class Screens {
         <h2>Follow a lantern</h2>
         <p class="sub">You are rested, and your thread is wound.</p>
         <nav>${places.map(row).join('')}</nav>
+        ${G.army || G.quest < Q.gather ? '' : `<button class="btn ghost doze" data-doze>${icon(dark ? 'sun' : 'moon')}Sleep until ${dark ? 'morning' : 'nightfall'}</button>`}
       </div>`,
     );
     page.onclick = e => {
       if (e.target === page && performance.now() - page.since > GUARD) return this.back();
+      if (e.target.closest('[data-doze]')) {
+        this.back();
+        return G.sleep(!dark);
+      }
       const b = e.target.closest('[data-i]');
       if (!b) return;
       this.back();
@@ -722,7 +722,7 @@ export class Screens {
       'screen pause end',
       `<div class="cloth">
         <h2>The color is back</h2>
-        <p>Selvedge is free, and the Hush has let go of the forest. A fourth kin can walk with you now,
+        <p>Selvedge is free, and the Hush has let go of the forest. One more kin can walk with you now,
           and stranger ones have begun to wander the glades.</p>
         <p class="st">
           <span>Bound <b>${stats.bound}</b></span>
@@ -730,7 +730,11 @@ export class Screens {
           <span>Calmed <b>${stats.calmed}</b></span>
           <span>Minutes <b>${minutes}</b></span>
         </p>
-        <p class="note">This is the end of the first slice of ${TITLE}. Thank you for playing.</p>
+        <p class="note">${
+          this.G.village.level('moon')
+            ? 'Golden kin, lost buttons and the deep rooms of the Long Night are still out there.'
+            : 'Golden kin and lost buttons are still out there, and there is a stone ring at the south end of the village that has started to glow.'
+        } Thank you for playing.</p>
         <button class="btn">Keep exploring</button>
       </div>`,
     );

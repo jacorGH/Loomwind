@@ -4,12 +4,18 @@ import { Game } from './game/game.js';
 import { Hud } from './ui/hud.js';
 import { Screens } from './ui/screens.js';
 import { Ring } from './ui/ring.js';
+import { worthALook } from './ui/pages.js';
+import { openVillage } from './ui/villagepage.js';
+import { openDyes } from './ui/dyehouse.js';
+import { openCharms } from './ui/charms.js';
+import { openNight, openCards, openMorning } from './ui/nightpages.js';
 import { openMap } from './ui/map.js';
 import { armyEnding } from './ui/armypages.js';
+import { openNews } from './ui/howpage.js';
 import { Portraits, Stage } from './ui/kinview.js';
 import { Audio } from './core/audio.js';
 import { input, attachInput } from './core/input.js';
-import { settings, newSave, newArmy, loadGame, loadArmy, saveSettings } from './core/save.js';
+import { settings, newSave, newArmy, loadGame, loadArmy, saveSettings, NEWS } from './core/save.js';
 import { phoneManners, stayAwake, offline } from './core/phone.js';
 import { groundHeight } from './world/ground.js';
 import { shared } from './kin/look.js';
@@ -113,6 +119,21 @@ class App {
       armyEnding(this.screens);
     };
     this.screens = new Screens($('screens'), this);
+    // these pages open from a button in the village, or from the menu
+    const page =
+      open =>
+      (...a) => {
+        this.hold();
+        return open(this.screens, ...a);
+      };
+    this.hud.openVillage = page(openVillage);
+    this.hud.openDyes = page(openDyes);
+    this.hud.openCharms = page(openCharms);
+    this.hud.openSkein = page(ui => ui.skein());
+    this.hud.openNight = page(openNight);
+    this.hud.choose = page(openCards);
+    this.hud.nightOver = page(openMorning);
+    this.hud.news = () => worthALook(this.screens);
     this.ring = new Ring($('screens'), this);
     this.hud.onRing = way => {
       if (this.mode === 'play' && !this.busy && !this.screens.cur) this.ring.open(way);
@@ -307,6 +328,12 @@ class App {
     });
     this.busy = false;
     if (fresh && mode === 'story') this.G.tip('move');
+    // a game from before the last big update hears once what is new
+    const s = this.G.save;
+    if (s.news >= NEWS) return;
+    s.news = NEWS;
+    this.hold();
+    openNews(this.screens);
   }
   resetWorld() {
     const W = this.G.world;
@@ -331,6 +358,7 @@ class App {
     });
   }
   erased() {
+    this.G.sampler.reload();
     this.resetWorld();
     this.G.world.waving = false;
     this.toTitle();
@@ -437,6 +465,8 @@ class App {
   advance(dt) {
     const G = this.G;
     if (this.stage.on) this.stage.update(dt, this.camera.aspect, innerHeight * this.dpr * 1.9);
+    else if (this.photo)
+      this.photo(dt); // photo mode moves the camera itself, see ui/photo.js
     else if (this.mode === 'title') {
       this.titleCam(dt);
       G.fx.update(dt);

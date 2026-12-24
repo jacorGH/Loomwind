@@ -22,6 +22,49 @@ export const DYES = {
   sage: { name: 'Sage', cloak: 0x6f9a63, hem: 0xf4e6c2, scarf: 0xb4508a },
   plum: { name: 'Plum', cloak: 0x7a4a8c, hem: 0xf0b8a0, scarf: 0xe8a838 },
   linen: { name: 'Linen', cloak: 0xe9dfc8, hem: 0xc8452f, scarf: 0x3f7f8c },
+  // these are for sale at the Dye house
+  moss: {
+    name: 'Moss',
+    cloak: 0x3f5f3a,
+    hem: 0xe8a838,
+    scarf: 0xe9dfc8,
+    cost: { tufts: 60, gale: 2 },
+  },
+  rose: {
+    name: 'Rose hip',
+    cloak: 0xe07f92,
+    hem: 0xfff0ea,
+    scarf: 0x7a4a8c,
+    cost: { tufts: 60, ember: 2 },
+  },
+  river: {
+    name: 'River',
+    cloak: 0x2f8f94,
+    hem: 0xf2e6c8,
+    scarf: 0xe0533a,
+    cost: { tufts: 60, tide: 2 },
+  },
+  ash: {
+    name: 'Ash and ember',
+    cloak: 0x35313e,
+    hem: 0xff8a3a,
+    scarf: 0xc8452f,
+    cost: { tufts: 90, ember: 3, stone: 2 },
+  },
+  midnight: {
+    name: 'Midnight',
+    cloak: 0x1f2450,
+    hem: 0xcdbbff,
+    scarf: 0xf2c14e,
+    cost: { tufts: 90, tide: 3, gale: 2 },
+  },
+  gold: {
+    name: 'Cloth of gold',
+    cloak: 0xf6cf5a,
+    hem: 0xffffff,
+    scarf: 0xc8862a,
+    cost: { tufts: 160, moon: 1 },
+  },
 };
 
 export function buildHuman(o = {}) {

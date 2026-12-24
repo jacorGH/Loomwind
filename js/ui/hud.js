@@ -5,9 +5,10 @@ import { ICON, icon } from './icons.js';
 import { ELEMENTS, cssColor } from '../kin/elements.js';
 import { elementOf, stageOf, GROWTH } from '../kin/genome.js';
 import { MOVES, moveName } from '../game/moves.js';
-import { PLAYER, COMPANION, BOSS } from '../config.js';
+import { COMPANION, BOSS, FIGHT } from '../config.js';
 import { MiniMap, mapNode } from './map.js';
 import { ArmyHud } from './armyhud.js';
+import { Flow } from './flow.js';
 import { input, pressable } from '../core/input.js';
 import { settings } from '../core/save.js';
 import { $, clamp, el, esc, dist2, wrap } from '../core/util.js';
@@ -34,11 +35,11 @@ export class Hud {
   <div class="stick"><i></i></div>
   <div class="pad">
     <button class="round act atk" aria-label="Attack">${ICON.staff}</button>
-    <button class="round act dodge" aria-label="Dodge">${ICON.dodge}<span class="pips"><i></i><i></i></span></button>
+    <button class="round act dodge" aria-label="Dodge">${ICON.dodge}<span class="pips"></span></button>
     <button class="round act bind" aria-label="Bind">${ICON.thread}<span class="count"></span></button>
     <div class="hoops"></div>
   </div>
-  <button class="round act rally" aria-label="Rally your skein">${ICON.horn}</button>
+  <button class="round act rally" aria-label="Rally your skein">${ICON.horn}<i class="flare-ring"></i></button>
   <button class="use" hidden></button>
   <div class="ring" hidden><svg viewBox="0 0 120 120"><circle class="bk" cx="60" cy="60" r="50"/><circle class="g" cx="60" cy="60" r="50"/><circle class="t" cx="60" cy="60" r="40"/></svg><span></span></div>
 </div>
@@ -67,7 +68,7 @@ export class Hud {
       ring: $(h, '.ring'),
       stick: $(h, '.stick'),
       nub: $(h, '.stick i'),
-      pips: h.querySelectorAll('.pips i'),
+      pips: $(h, '.pips'),
       count: $(h, '.count'),
       bind: $(h, '.bind'),
       rally: $(h, '.rally'),
@@ -125,13 +126,14 @@ export class Hud {
         n.do();
       }
     };
-    $(h, '.menu-btn').onclick = () => this.onMenu?.();
+    this.menuE = $(h, '.menu-btn');
+    this.menuE.onclick = () => this.onMenu?.();
     $(h, '.ring-btn').onclick = () => this.onRing?.();
     input.on('ring', way => this.onRing?.(way));
     input.on('attack', () => (G.army ? G.army.throwOne() : G.player.attack()));
     input.on('dodge', () => G.player.dodge());
     input.on('bind', d => (G.army ? G.army.horn(d) : d ? G.bind.press() : G.bind.release()));
-    input.on('rally', () => G.rally());
+    input.on('rally', () => (G.army && G.chain.flare < 1 ? G.army.charge() : G.rally()));
     input.on('next', () => G.nextFoe());
     input.on('interact', () => {
       if (G.near && !G.frozen) G.near.do();
@@ -166,6 +168,7 @@ export class Hud {
       this.w.append(e);
       return { e, t: 9, life: 0 };
     });
+    this.flow = new Flow(this, G);
     this.fi = 0;
     this.ghost = 1;
     this.bg = 1;
@@ -199,16 +202,14 @@ export class Hud {
 
   /* ---------- steady state ---------- */
   refresh() {
-    const G = this.G,
-      P = G.player;
+    const G = this.G;
     if (this.army) return;
     this.q.lv.textContent = `Level ${G.save.level}`;
     let s = '';
-    for (let i = 0; i < PLAYER.spools; i++) s += `<i class="${i < G.save.spools ? '' : 'no'}"></i>`;
+    for (let i = 0; i < G.maxSpools; i++) s += `<i class="${i < G.save.spools ? '' : 'no'}"></i>`;
     this.q.sp.innerHTML = s;
     this.q.count.textContent = G.save.spools;
     this.q.bind.classList.toggle('empty', G.save.spools <= 0);
-    void P;
   }
   objective(flash) {
     this.q.txt.textContent = this.G.goalText();
@@ -295,12 +296,19 @@ export class Hud {
     }
     this.ghost += (hp - this.ghost) * Math.min(1, dt * (this.ghost > hp ? 3 : 20));
     Q.hpG.style.transform = `scaleX(${this.ghost})`;
-    if (G.save.spools !== this.lsp || G.save.level !== this.llv) {
+    if (G.save.spools !== this.lsp || G.save.level !== this.llv || G.maxSpools !== this.lmx) {
       this.lsp = G.save.spools;
+      this.lmx = G.maxSpools;
       this.llv = G.save.level;
       this.refresh();
     }
-    Q.pips.forEach((e, i) => e.classList.toggle('on', P.charges > i));
+    const rolls = P.maxCharges * 10 + P.charges;
+    if (rolls !== this.rolls) {
+      this.rolls = rolls;
+      let s = '';
+      for (let i = 0; i < P.maxCharges; i++) s += `<i class="${P.charges > i ? 'on' : ''}"></i>`;
+      Q.pips.innerHTML = s;
+    }
     // which way to go
     const at = G.goalAt();
     if (at) {
@@ -325,9 +333,20 @@ export class Hud {
       h.secs.textContent = c.away ? '' : cd > 0 ? Math.ceil(c.cd) : '';
     }
     const r = clamp(G.rallyT / COMPANION.rally.cooldown);
+    const full = G.chain.flare >= 1;
     Q.rally.style.setProperty('--cd', r);
-    Q.rally.hidden = !G.skein.length || G.quest < 3;
-    Q.rally.classList.toggle('cooling', r > 0);
+    if (G.chain.flare !== this.lfl) {
+      this.lfl = G.chain.flare;
+      Q.rally.style.setProperty('--fl', this.lfl);
+    }
+    Q.rally.hidden = G.army ? !G.army.freed : !G.skein.length || G.quest < 3;
+    Q.rally.classList.toggle('flared', full);
+    Q.rally.classList.toggle('cooling', r > 0 && !full && !G.army);
+    this.flow.update(dt);
+    if ((this.newsT = (this.newsT || 0) - dt) < 0) {
+      this.newsT = 1.5;
+      this.menuE.classList.toggle('news', this.news?.() || false);
+    }
     const cand = !this.army && (G.fighting || G.bind.on) ? G.bind.candidate() : null;
     if (!this.army)
       Q.bind.classList.toggle('glow', !!cand && (cand.dazed > 0 || cand.hp / cand.maxHp < 0.4));
@@ -359,14 +378,16 @@ export class Hud {
     this.updateRing();
     this.updatePlates(dt);
     this.updateFloats(dt);
-    if (G.bossFight && G.boss) {
-      const b = clamp(G.boss.hp / G.boss.maxHp);
+    const B = G.king || (G.bossFight && G.boss);
+    if (B && !this.army) {
+      const b = clamp(B.hp / B.maxHp);
       Q.bi.style.transform = `scaleX(${b})`;
       this.bg += (b - this.bg) * Math.min(1, dt * 3);
       Q.bb.style.transform = `scaleX(${this.bg})`;
-      Q.bw.style.transform = `scaleX(${G.boss.dazed > 0 ? G.boss.dazed / BOSS.dazeTime : clamp(G.boss.will / G.boss.willMax)})`;
-      Q.bw.classList.toggle('dazed', G.boss.dazed > 0);
+      Q.bw.style.transform = `scaleX(${B.dazed > 0 ? B.dazed / (B.isBoss ? BOSS.dazeTime : FIGHT.dazeTime) : clamp(B.will / B.willMax)})`;
+      Q.bw.classList.toggle('dazed', B.dazed > 0);
     }
+    if (this.cards.length && !this.cardE && !this.busyFight) this.nextCard();
     if (this.hintT > 0 && (this.hintT -= dt) <= 0) this.hintE.classList.remove('on');
     if (this.placeT > 0 && (this.placeT -= dt) <= 0) this.placeE.classList.remove('on');
     if (this.tipping && !this.cardE) {
@@ -376,6 +397,7 @@ export class Hud {
         this.tipping = false;
         this.tipE.classList.remove('on');
         this.toastE.style.marginTop = '';
+        this.flow.room();
       }
     }
   }
@@ -410,7 +432,7 @@ export class Hud {
     const G = this.G,
       L = [];
     for (const w of G.army ? [...G.wilds, ...G.army.busyKnots()] : G.wilds)
-      if (w.alive && (w.angry || w === G.lock || w.hp < w.maxHp) && w.appear > 0.4)
+      if (w.alive && !w.king && (w.angry || w === G.lock || w.hp < w.maxHp) && w.appear > 0.4)
         L.push([dist2(w.pos, G.player.pos) - (w === G.lock ? 50 : 0), w]);
     L.sort((a, b) => a[0] - b[0]);
     const want = L.slice(0, this.plates.length).map(x => x[1]);
@@ -429,7 +451,8 @@ export class Hud {
           p.p.hidden = false;
           const E = ELEMENTS[f.element];
           p.p.classList.toggle('small', !!f.isKnot); // a giant's knots only need their bar
-          p.n.innerHTML = `<i class="ic" style="color:${cssColor(E.color)}">${ICON[f.element]}</i>${f.kin.level}`;
+          p.n.innerHTML = `<i class="ic" style="color:${cssColor(E.color)}">${ICON[f.element]}</i>${f.elite ? `${f.title} ` : ''}${f.kin.level}`;
+          p.p.classList.toggle('crowned', !!f.elite);
         }
       }
     const o = {};
@@ -492,6 +515,15 @@ export class Hud {
   }
   /* words that arrive together stack upwards instead of covering each other */
   shout(text, p, color, big) {
+    // the same word again within a moment only counts up
+    const twin = this.pool.find(f => f.say === text && f.t < Math.min(f.life, 0.4));
+    if (twin && text !== '!') {
+      twin.times = (twin.times || 1) + 1;
+      twin.t = 0.04;
+      twin.e.textContent = `${text} \u00d7${twin.times}`;
+      twin.wide = twin.e.offsetWidth / 2 + 10;
+      return;
+    }
     const at = {},
       other = {};
     this.project(p, at);
@@ -510,7 +542,7 @@ export class Hud {
     }
     this.float(text, p, 'shout' + (big ? ' big' : ''), big ? 1.35 : 1.05, 26, color);
     const f = this.pool[this.fi];
-    Object.assign(f, { dx: 0, say: true, big, lift, wide: f.e.offsetWidth / 2 + 10 });
+    Object.assign(f, { dx: 0, say: text, times: 1, big, lift, wide: f.e.offsetWidth / 2 + 10 });
   }
   xp(n, p) {
     if (p) this.float(`+${n}`, p, 'xpn', 1.1, 60);
@@ -538,8 +570,12 @@ export class Hud {
     const e = el('div', 'toast', (ic ? icon(ic) : '') + `<span>${esc(t)}</span>`);
     this.toastE.append(e);
     while (this.toastE.children.length > 3) this.toastE.firstChild.remove();
+    this.flow.room();
     setTimeout(() => e.classList.add('go'), 2800);
-    setTimeout(() => e.remove(), 3200);
+    setTimeout(() => {
+      e.remove();
+      this.flow.room();
+    }, 3200);
   }
   hint(t) {
     this.hintE.textContent = t;
@@ -558,6 +594,7 @@ export class Hud {
     if (over > 0) E.style.marginTop = over + 'px';
     this.tipping = true;
     this.tipT = 3.2 + t.length * 0.05;
+    this.flow.room();
     this.G.audio.play('open', { v: 0.5 });
   }
   /* wipe every message, for a change of scene */
@@ -582,10 +619,16 @@ export class Hud {
     void this.painE.offsetWidth;
     this.painE.classList.add('on');
   }
-  bossBar(on) {
+  bossBar(on, name = 'Selvedge, Warden of the Hem') {
     this.q.boss.hidden = !on;
+    if (on && !this.army) $(this.q.boss, 'span').textContent = name;
     this.bg = 1;
     this.h.classList.toggle('bossy', on);
+  }
+  /* the same bar as a burning fuse: how much time is left */
+  fuse(k) {
+    this.q.bi.style.transform = this.q.bb.style.transform = `scaleX(${k})`;
+    this.q.bw.style.transform = 'scaleX(0)';
   }
   cinema(on) {
     this.barsE.classList.toggle('on', on);
@@ -596,7 +639,7 @@ export class Hud {
     $(c, 'span').textContent = text;
     c.classList.add('on');
     await new Promise(r => setTimeout(r, 480));
-    mid?.();
+    await mid?.();
     await new Promise(r => setTimeout(r, text ? 1300 : 280));
     c.classList.remove('on');
   }
@@ -622,9 +665,18 @@ export class Hud {
       <div><h3>${esc(kin.name)} has grown</h3><p>${text}</p></div>`);
     this.skein();
   }
+  /* something to keep: a charm, a building, a gift. name and text are plain words */
+  prize(ic, name, text, note = '') {
+    this.card(`<span class="medal">${icon(ic)}</span>
+      <div><h3>${esc(name)}</h3><p>${esc(text)}</p>${note ? `<p class="sub">${esc(note)}</p>` : ''}</div>`);
+  }
   card(html) {
     this.cards.push(html);
-    if (!this.cardE) this.nextCard();
+    if (!this.cardE && !this.busyFight) this.nextCard();
+  }
+  /* a card would cover the health of whatever you are up against, so it waits until that is over */
+  get busyFight() {
+    return this.G.bossFight || !!this.G.king;
   }
   nextCard() {
     const html = this.cards.shift();

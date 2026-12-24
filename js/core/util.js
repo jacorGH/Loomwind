@@ -17,6 +17,15 @@ export const turnTo = (a, b, max) => {
 };
 export const rand = (a, b) => a + Math.random() * (b - a);
 export const pick = a => a[Math.floor(Math.random() * a.length)];
+/* today where you are, as 2026-12-31 */
+export function localDay() {
+  const d = new Date(),
+    two = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+}
+/* ['a', 'b', 'c'] -> 'a, b and c' */
+export const listOf = L =>
+  L.length > 1 ? `${L.slice(0, -1).join(', ')} and ${L.at(-1)}` : L[0] || '';
 export const dist2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export const angleTo = (a, b) => Math.atan2(b.x - a.x, b.z - a.z);
 export const isIOS =

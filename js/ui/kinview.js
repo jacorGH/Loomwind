@@ -18,6 +18,12 @@ const lights = s => {
 };
 
 /* ---------- portraits ---------- */
+/* two kin with the same key look exactly the same: body, pattern, colors and gold */
+const lookKey = (gene, stage) =>
+  [bodyKey(gene, stage), gene.colors.base, gene.colors.belly, gene.gilt ? 'g' : '']
+    .concat(JSON.stringify([gene.shape.pattern, gene.pattern2, gene.mix]))
+    .join();
+
 export class Portraits {
   constructor(renderer) {
     this.r = renderer;
@@ -35,7 +41,7 @@ export class Portraits {
     this.cv.width = this.cv.height = this.px;
   }
   key(gene, stage, dim) {
-    return bodyKey(gene, stage) + (dim ? 'd' : '');
+    return lookKey(gene, stage) + (dim ? 'd' : '');
   }
   get(gene, stage, dim = false) {
     const k = this.key(gene, stage, dim),
@@ -90,7 +96,7 @@ export class Portraits {
       }
     x.putImageData(im, 0, 0);
     const url = this.cv.toDataURL('image/png');
-    if (this.map.size > 90) this.map.delete(this.map.keys().next().value);
+    if (this.map.size > 190) this.map.delete(this.map.keys().next().value);
     this.map.set(k, url);
     return url;
   }
@@ -193,7 +199,7 @@ export class Stage {
       return;
     }
     const st = o.stage || stageOf(kin.level),
-      k = bodyKey(kin.gene, st);
+      k = lookKey(kin.gene, st);
     if (a && a.k === k) {
       a.kin = kin;
       return;
@@ -206,6 +212,13 @@ export class Stage {
     km.group.scale.setScalar(sc);
     this.actors[slot] = { km, rig, kin, k, sc, a: 0, x: 0, z: 0, y: 0, s: 1, yaw: 0, st };
     return this.actors[slot];
+  }
+  /* a person on the stage instead of a kin */
+  guest(h) {
+    this.put('solo', null);
+    this.s.add(h.group);
+    const km = { group: h.group, meta: { top: 1.62, radius: 0.5 }, dispose: () => h.dispose() };
+    this.actors.solo = { km, rig: h.rig, sc: 0.78, a: 0, k: '' };
   }
   clear() {
     for (const s in this.actors) this.actors[s].km.dispose();

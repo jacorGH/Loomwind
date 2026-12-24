@@ -6,9 +6,10 @@ import { Crowd } from './crowd.js';
 import { Kinling, elbowRoom } from './kinlings.js';
 import { Squad } from './squad.js';
 import { Orders } from './orders.js';
-import { Cocoon, Thorns, yarnBalls, knotShapes, beckon } from './things.js';
+import { Cocoon, Notion, Thorns, yarnBalls, knotShapes, beckon } from './things.js';
+import { NOTIONS } from '../world/notions.js';
 import { Giant, LIST } from './giants.js';
-import { STEPS, INTRO, AFTER, TALK, FOLK, TIPS } from './tale.js';
+import { STEPS, INTRO, AFTER, TALK, FOLK } from './tale.js';
 import { speciesGene, makeKin, mergeGenes, xpNeed, GROWTH } from '../kin/genome.js';
 import { ELEMENTS, cssColor } from '../kin/elements.js';
 import { SPECIES } from '../kin/species.js';
@@ -64,9 +65,25 @@ export class Army extends Orders {
     this.stepT = 0;
     this.giants = LIST.map(d => new Giant(this, d, save.giants[d.id]));
     if (!save.flags.gate && this.ripe) this.gate = new Thorns(this);
-    for (const f of FOUND) if (save.squads.length && !save.taken.includes(f[0])) this.lay(f);
+    if (save.squads.length) this.layAll();
     for (const [id, level, give, need, x, z] of save.loose || [])
       this.cocoons.push(new Cocoon(this, { gene: speciesGene(id), level, give, need, x, z }));
+  }
+  /* everything that belongs to the map and has not been carried home yet */
+  layAll() {
+    for (const f of FOUND) if (!this.save.taken.includes(f[0])) this.lay(f);
+    for (const d of NOTIONS)
+      if (!this.save.taken.includes(d.id)) this.cocoons.push(new Notion(this, d));
+  }
+  get notionsLeft() {
+    return this.cocoons.filter(c => c.isNotion).length;
+  }
+  /* what freed giants and notions have left you with, for perks.js */
+  gifts() {
+    return [
+      ...LIST.filter(d => d.perk && this.isFree(d.id)).map(d => d.perk),
+      ...NOTIONS.filter(d => this.save.taken.includes(d.id)).map(d => d.give),
+    ];
   }
   dispose() {
     for (const c of this.cocoons) c.dispose();
@@ -89,7 +106,7 @@ export class Army extends Orders {
     return this.giants.filter(g => g.won).length;
   }
   get cap() {
-    return ARMY.cap[Math.min(this.freed, ARMY.cap.length - 1)];
+    return ARMY.cap[Math.min(this.freed, ARMY.cap.length - 1)] + this.G.perk('cap');
   }
   get ripe() {
     return this.isFree('treadle') && this.isFree('mordant');
@@ -273,6 +290,24 @@ export class Army extends Orders {
     if (c.id) s.taken.push(c.id);
     this.join(c.gene, c.level, c.give, c.from);
     this.gain(ARMY.xpCocoon + c.need, null);
+    this.G.tell('carried', c);
+    this.store();
+  }
+  /* a notion has come home */
+  treasure(c) {
+    const G = this.G,
+      d = c.def,
+      P = G.player.pos;
+    this.save.taken.push(d.id);
+    this.save.stats.carried = (this.save.stats.carried || 0) + 1;
+    G.perks.refresh();
+    this.gain(ARMY.xpCocoon * 2 + d.need, null);
+    for (const k of this.list) if (k.state !== 'ball') k.cheer(2);
+    G.loot.drop('tuft', { x: P.x, y: P.y + 1.5, z: P.z }, d.tufts * G.loot.greed, { wide: 1.3 });
+    G.audio.play('build');
+    G.hud.prize(d.icon, d.name, d.text);
+    G.tell('notion', d.id);
+    G.tell('carried', c);
     this.store();
   }
   /* a wild kin has been calmed: it sleeps in a cocoon until someone takes it home */
@@ -290,6 +325,7 @@ export class Army extends Orders {
           z: t.pos.z,
         }),
       );
+    this.G.loot.fromKin(t, at);
     this.gain(ARMY.xpWild + ARMY.xpPerLevel * t.kin.level, at);
     for (let i = 0; i < 3; i++)
       if (Math.random() < 0.6 && this.G.player.hp < this.G.player.maxHp)
@@ -406,6 +442,7 @@ export class Army extends Orders {
     }
     this.save.stats.woven = (this.save.stats.woven || 0) + n;
     this.save.blends[s.el] = (this.save.blends[s.el] || 0) + n;
+    this.G.tell('squadWoven', s);
     this.tidy();
     this.store();
     return s;
@@ -458,7 +495,8 @@ export class Army extends Orders {
   }
   marks(put) {
     for (const c of this.cocoons)
-      if (!c.home) put('cocoon', c.pos.x, c.pos.z, cssColor(ELEMENTS[c.el].glow));
+      if (c.isNotion) put('star', c.pos.x, c.pos.z);
+      else if (!c.home) put('cocoon', c.pos.x, c.pos.z, cssColor(ELEMENTS[c.el].glow));
     for (const g of this.giants)
       put('giant', g.pos.x, g.pos.z, g.free ? '#8fe0b8' : g.awake ? '#ff5a3c' : '#d9a7f2');
     for (const k of this.list)
@@ -521,6 +559,8 @@ export class Army extends Orders {
     this.gain(ARMY.xpGiant * 0.6, g.pos.clone().setY(g.pos.y + 2));
     for (const k of this.list) if (k.state !== 'ball') k.cheer(3);
     this.G.hud.toast(`${g.def.name} enjoyed that`);
+    this.G.loot.drop('tuft', g.pos.clone().setY(g.pos.y + 2), 30 * this.G.loot.greed, { wide: 2 });
+    this.G.tell('sparred', g.def.id);
     this.store();
   }
   onSettle(g) {
@@ -551,6 +591,9 @@ export class Army extends Orders {
     G.player.setLevel(1 + this.freed * 3);
     G.healPlayer(1);
     this.save.level = G.player.level;
+    G.perks.refresh();
+    G.loot.drop('tuft', g.pos.clone().setY(g.pos.y + 2), 60 * G.loot.greed, { wide: 2.4 });
+    G.tell('giant', g.def.id);
     const [species, n] = g.def.gift,
       gene = species ? speciesGene(species) : { ...g.kin.gene, woven: 'thrumling' };
     const s = this.join(
@@ -564,7 +607,13 @@ export class Army extends Orders {
     G.fight.later(3, () =>
       G.hud.card(`<img src="${G.hud.P.of(g.kin)}" alt="">
         <div><h3>${g.def.name} is free</h3>
-        <p>${this.cap > before ? `Now ${this.cap} kinlings can walk with you.` : 'It hums, and the whole Hem hums with it.'}</p></div>`),
+        <p>${
+          g.def.thanks ||
+          (this.cap > before
+            ? `Now ${this.cap} kinlings can walk with you.`
+            : 'It hums, and the whole Hem hums with it.')
+        }</p>
+        <p class="note">Keep a long chain, and it will answer when you call.</p></div>`),
     );
     if (this.ripe && !this.save.flags.gate && !this.gate) this.gate = new Thorns(this);
     if (g.def.id === 'thrum') {
@@ -590,6 +639,9 @@ export class Army extends Orders {
   felled(t) {
     if (t.isKnot) {
       this.gain(t.crown ? 0 : ARMY.xpKnot, t.pos.clone());
+      this.G.chain.add(8, 'knot');
+      this.G.loot.drop('tuft', t.pos, ARMY.knotTufts * this.G.loot.greed);
+      this.G.tell('knot', t);
       t.giant.undone(t);
       if (this.G.lock === t) this.G.lockOn(null);
     } else if (t.isGate) {
@@ -650,7 +702,8 @@ export class Army extends Orders {
       );
     }
     for (const g of this.giants)
-      if (g.free && g.mode === 'free')
+      if (g.mode === 'help') continue;
+      else if (g.free && g.mode === 'free')
         add(dist2(P, g.pos) - g.radius, 3.4, 'giant', `Spar with ${g.def.name}`, () => g.spar());
       else if (!g.awake && !g.won)
         add(dist2(P, g.pos) - g.radius, 4.2, 'giant', `Wake ${g.def.name}`, () => this.askWake(g));
@@ -662,6 +715,8 @@ export class Army extends Orders {
         'Look at the thorns',
         () => G.hud.hint('Still green, and far too tough to chew. Free Treadle and Mordant first'),
       );
+    const found = G.finds.near(P);
+    if (found) L.push(found);
     L.sort((a, b) => a[0] - b[0]);
     return L[0]?.[1] || null;
   }
@@ -703,7 +758,7 @@ export class Army extends Orders {
     for (let i = 0; i < ARMY.start; i++)
       this.waiting.push({ s, from: show ? [show.x, show.z] : null, t: 0.1 + i * 0.09 });
     G.starterShow(false);
-    for (const f of FOUND) if (!this.save.taken.includes(f[0])) this.lay(f);
+    this.layAll();
     G.audio.play('bound');
     this.store();
   }
@@ -742,17 +797,13 @@ export class Army extends Orders {
     }
   }
   tip(id) {
-    const F = this.save.flags,
-      k = 'tip_' + id;
-    if (F[k] || !TIPS[id]) return;
-    F[k] = 1;
-    this.G.tipQ.push(typeof TIPS[id] === 'function' ? TIPS[id]() : TIPS[id]);
+    this.G.tip(id);
   }
   teach() {
     const G = this.G,
       P = G.player.pos;
     if (G.frozen || !this.squads.length) return;
-    if (this.aim.tg?.isCocoon) this.tip('throw');
+    if (this.aim.tg?.isCocoon) this.tip(this.aim.tg.isNotion ? 'notion' : 'throw');
     const w = G.nearestFoe(P, 9);
     if (w && !w.isKnot) this.tip('wild');
     if (this.cocoons.some(c => c.hands.size && dist2(c.pos, P) < 9)) this.tip('carry');
@@ -771,7 +822,7 @@ export class Army extends Orders {
     for (const q of this.squads) q.kin.walk = q.out + this.waiting.filter(w => w.s === q).length;
     s.giants = Object.fromEntries(this.giants.map(g => [g.def.id, g.state()]));
     s.loose = this.cocoons
-      .filter(c => !c.id && !c.home && !c.gene.gen)
+      .filter(c => !c.id && !c.home && !c.gene.gen && !c.isNotion)
       .slice(0, 10)
       .map(c => [
         c.gene.species[0],
@@ -826,7 +877,7 @@ export class Army extends Orders {
     this.findAim();
     if (this.holding && (this.throwT -= dt) <= 0) {
       this.throwOne();
-      this.throwT = ARMY.throwEvery;
+      this.throwT = ARMY.throwEvery / (1 + G.perk('throwRate'));
     }
     this.arrange();
     this.wits();
@@ -841,7 +892,7 @@ export class Army extends Orders {
     for (const c of [...this.cocoons]) {
       c.update(dt);
       if (c.strength < c.need && dist2(c.pos, P.pos) < 20)
-        beckon(G, c.mesh.position, ELEMENTS[c.el].glow, dt);
+        beckon(G, c.mesh.position, c.isNotion ? 0xffd98a : ELEMENTS[c.el].glow, dt);
     }
     for (const g of this.giants) g.update(dt);
     if (this.gate) this.gate.reactT -= dt;

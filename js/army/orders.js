@@ -71,6 +71,10 @@ export class Orders {
     G.audio.play('throw', { at: P.pos });
     G.haptic(7);
     this.save.stats.thrown = (this.save.stats.thrown || 0) + 1;
+    G.tell('thrown');
+  }
+  get reach() {
+    return ARMY.throwReach + this.G.perk('throwReach');
   }
   /* what the next throw will go for: the foe you tapped, or the best thing ahead of you */
   findAim() {
@@ -81,11 +85,11 @@ export class Orders {
       look = G.cam.yaw;
     let best = null,
       bs = 1e9;
-    if (L?.alive && dist2(P.pos, L.pos) < ARMY.throwReach + 3) best = L;
+    if (L?.alive && dist2(P.pos, L.pos) < this.reach + 3) best = L;
     else {
       const weigh = (t, bias) => {
         const d = dist2(P.pos, t.pos);
-        if (d > ARMY.throwReach) return;
+        if (d > this.reach) return;
         // ahead of the camera, or ahead of you
         const at = angleTo(P.pos, t.pos),
           off = Math.min(Math.abs(wrap(at - look)), Math.abs(wrap(at - P.yaw)) + 0.35);
@@ -155,7 +159,7 @@ export class Orders {
       for (const k of this.list) {
         if (!k.loose || m.noticed.has(k) || !M.holds(m, k.pos.x, k.pos.z, 0.2)) continue;
         m.noticed.add(k);
-        if (Math.random() > ARMY.wits[k.squad.stage - 1]) continue;
+        if (Math.random() > ARMY.wits[k.squad.stage - 1] + this.G.perk('wits')) continue;
         const line = m.m.uniforms.uShape.value.x === 2,
           off = Math.hypot(k.pos.x - m.x, k.pos.z - m.z),
           side = (k.pos.x - m.x) * Math.cos(m.yaw) - (k.pos.z - m.z) * Math.sin(m.yaw) > 0 ? 1 : -1,
@@ -195,7 +199,7 @@ export class Orders {
       MARK.heal,
       G.player.pos.x,
       G.player.pos.z,
-      ARMY.hornReach,
+      ARMY.hornReach + G.perk('hornReach'),
       0xffe0a0,
       1,
       {
@@ -210,7 +214,7 @@ export class Orders {
     const G = this.G,
       P = G.player.pos;
     this.hornT += dt;
-    const r = ARMY.hornReach * clamp(this.hornT / ARMY.hornTime);
+    const r = (ARMY.hornReach + G.perk('hornReach')) * clamp(this.hornT / ARMY.hornTime);
     for (const k of this.list) {
       if (dist2(k.pos, P) > r) continue;
       if (k.state === 'ball') {
@@ -280,6 +284,45 @@ export class Orders {
         k.squash = 1.35;
       });
     });
+  }
+  /* ---------- the flare: a giant you have freed comes to help ---------- */
+  callGiant() {
+    const G = this.G,
+      P = G.player.pos;
+    if (G.frozen || G.player.down) return;
+    const L = this.giants.filter(g => g.mode === 'free' && g !== this.giant);
+    if (G.chain.flare < 1 || !L.length) {
+      G.hud.hint(L.length ? 'Keep a long chain, and a giant will answer' : 'Free a giant first');
+      G.audio.play('no');
+      return;
+    }
+    const foe = this.giant,
+      wild = !foe && G.nearestFoe(P, 16);
+    if (!foe && !wild) return G.hud.hint('A giant is listening. Save it for a fight');
+    const g = L[Math.floor(Math.random() * L.length)];
+    let x, z;
+    if (foe) {
+      // on the far side of the other one, so that you can see them both
+      const a = angleTo(P, foe.pos),
+        d = foe.radius + g.radius + 1.6;
+      x = foe.pos.x + Math.sin(a) * d;
+      z = foe.pos.z + Math.cos(a) * d;
+    } else {
+      x = wild.pos.x;
+      z = wild.pos.z;
+    }
+    G.chain.flare = 0;
+    G.chain.spent = 7;
+    G.player.rig.play('cheer', 1.2);
+    G.audio.play('horn', { at: P });
+    G.audio.play('great');
+    G.haptic([20, 40, 20, 40, 60]);
+    G.slowMo(0.35, 0.7);
+    G.hud.shout(`${g.def.name} answers!`, G.player.center().clone(), '#FFE9A8', true);
+    g.help(x, z, foe);
+    for (const k of this.list) if (k.state === 'ball') k.rewind();
+    G.healPlayer(0.15);
+    G.tell('great');
   }
   /* wait here until called */
   wait() {

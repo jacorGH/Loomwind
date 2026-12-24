@@ -1,11 +1,16 @@
 // ARMY ROBOT — a pretend player for Giants mode. It throws, carries, hunts, blows the horn, dodges,
-// weaves two squads and frees all three giants. playthrough.py --mode giants loads it.
+// weaves two squads, sews its war banner and frees the giants. playthrough.py --mode giants loads it.
+// With { all: true } it goes on after the ending, until the last of the six is free.
 import { SPOTS, ZONES } from '../js/world/layout.js';
+import { nextStitch } from '../js/ui/tapestry.js';
 import { FRAME, gap, luck, makeLegs, inMark } from './walk.js';
 
 const REACTION = 0.4; // seconds before it notices a red mark or a warning
 
-export function makeArmyRobot(app, { seed = 1, skill = 0.4, starter = 'brandle' } = {}) {
+export function makeArmyRobot(
+  app,
+  { seed = 1, skill = 0.4, starter = 'brandle', all = false } = {},
+) {
   const G = app.G,
     log = [],
     say = text => log.push(`${clock.toFixed(1).padStart(6)}s  ${text}`),
@@ -26,6 +31,8 @@ export function makeArmyRobot(app, { seed = 1, skill = 0.4, starter = 'brandle' 
     mode = '',
     goal = null,
     goalT = 0,
+    stitches = 0,
+    calls = 0,
     stuck = 0,
     was = [0, 0];
   luck(seed);
@@ -70,6 +77,15 @@ export function makeArmyRobot(app, { seed = 1, skill = 0.4, starter = 'brandle' 
     A().throwOne();
   }
 
+  /* tufts are for the banner */
+  function sew() {
+    const q = nextStitch(G);
+    if (!q || !G.loot.pay(q.cost)) return;
+    G.save.talents[q.t.id] = (G.save.talents[q.t.id] || 0) + 1;
+    G.perks.refresh();
+    stitches++;
+  }
+
   /* ---------- a giant is awake ---------- */
   function battle(g) {
     if (g.mode !== mode) {
@@ -77,6 +93,10 @@ export function makeArmyRobot(app, { seed = 1, skill = 0.4, starter = 'brandle' 
       say(
         `  ${g.def.name} ${mode}, knots ${g.left}, crown ${Math.round((g.crown.hp / g.crown.maxHp) * 100)}%`,
       );
+    }
+    if (G.chain.flare >= 1 && g.mode === 'hunt' && Math.random() < FRAME) {
+      calls++;
+      G.rally();
     }
     if (dodging()) return;
     if (g.warnShake > 0 && g.plan && g.hanging) {
@@ -191,7 +211,10 @@ export function makeArmyRobot(app, { seed = 1, skill = 0.4, starter = 'brandle' 
     }
     if (G.near?.text === 'Light the lantern') G.near.do();
     if (A().giant) return battle(A().giant);
-    if (s === 'free') return G.hud.clearCards(); // real players read them
+    if (!G.fighting) sew();
+    const next =
+      all && G.save.flags.ended && ['heddle', 'swift', 'burl'].find(id => !A().isFree(id));
+    if (s === 'free' && !next) return G.hud.clearCards(); // real players read them
     // not getting anywhere? jump back to a lantern, as a player would
     if (clock % 20 < FRAME) {
       if (gap(was, legs.here) < 1.5) stuck++;
@@ -232,6 +255,11 @@ export function makeArmyRobot(app, { seed = 1, skill = 0.4, starter = 'brandle' 
       G.cam.yaw = Math.PI;
       if (A().chargeT <= 0 && ready() > 3) A().charge();
     } else if (s === 'thrum') challenge('thrum', 30);
+    else if (next) {
+      if (next !== goal) goalT = clock;
+      goal = next;
+      challenge(next, giant(next).def.want);
+    }
   }
 
   return {
@@ -255,9 +283,16 @@ export function makeArmyRobot(app, { seed = 1, skill = 0.4, starter = 'brandle' 
         think();
         app.advance(FRAME);
         clock += FRAME;
-        if (G.paused) break;
+        if (G.paused) {
+          if (all && G.save.flags.ended) app.screens.cur && app.screens.back();
+          break;
+        }
       }
-      const done = !!G.save.flags.freed && !G.frozen && !!G.save.flags.ended;
+      const done =
+        !!G.save.flags.freed &&
+        !G.frozen &&
+        !!G.save.flags.ended &&
+        (!all || A().giants.every(g => g.won));
       if (done || G.paused) if (app.screens.cur) app.screens.back();
       const s = G.save.stats;
       return {
@@ -265,7 +300,7 @@ export function makeArmyRobot(app, { seed = 1, skill = 0.4, starter = 'brandle' 
         clock,
         falls,
         hurt: Math.round(hurt),
-        extra: `${unraveled} unraveled, ${drifted} drifted home, ${s.carried} carried, ${s.calmed} calmed, ${s.thrown} thrown`,
+        extra: `${unraveled} unraveled, ${drifted} drifted home, ${s.carried} carried, ${s.calmed} calmed, ${s.thrown} thrown, ${stitches} stitches, ${s.tufts || 0} tufts found, longest chain ${s.chain || 0}, ${calls} calls for a giant`,
         log: log.splice(0),
       };
     },

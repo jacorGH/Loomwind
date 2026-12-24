@@ -6,6 +6,8 @@ import { SPECIES } from '../kin/species.js';
 import { elementOf, stageOf, xpNeed, speciesGene, makeKin, GROWTH } from '../kin/genome.js';
 import { MOVES, TRAITS, moveName } from '../game/moves.js';
 import { FIGHT } from '../config.js';
+import { HEARTS, NATURES, natureOf, nextHeart } from '../game/bonds.js';
+import { openChart } from './chartpage.js';
 import { $, clamp, el, esc } from '../core/util.js';
 
 /* ============================== everyone you have ============================== */
@@ -63,6 +65,16 @@ export function openSkein(ui) {
   ui.open(page, { enter: draw });
 }
 
+/* five hearts, and what kind of soul it is */
+const heartRow = kin => {
+  const n = kin.bond || 0,
+    [name, text] = NATURES[natureOf(kin)];
+  const heart = i =>
+    `<i class="ic ${i < n ? 'on' : ''}" style="--f:${i === n ? Math.round(nextHeart(kin) * 100) : 0}%">${ICON.heart}</i>`;
+  return `<p class="hearts" aria-label="${n} of ${HEARTS.length} hearts">${HEARTS.map((_, i) => heart(i)).join('')}
+    <span><b>${name}.</b> ${text}</span></p>`;
+};
+
 /* ============================== one kin ============================== */
 export function openKin(ui, kin, askForRoom) {
   const G = ui.G,
@@ -99,6 +111,7 @@ export function openKin(ui, kin, askForRoom) {
         <p class="sub big" style="--c:${cssColor(E.color)}">${icon(id)} ${E.name}, level ${kin.level} ${GROWTH.stageNames[age - 1].toLowerCase()}</p>
         <div class="spindle xp"><i style="transform:scaleX(${grown ? 1 : clamp(kin.xp / need)})"></i></div>
         <p class="note">${next}${later}</p>
+        ${G.army ? '' : heartRow(kin)}
         ${statLine(kin)}
         <h4>${moveName(id, g.move)}</h4>
         <p>${MOVES[g.move].text}${echo} ${E.blurb}.</p>
@@ -107,6 +120,7 @@ export function openKin(ui, kin, askForRoom) {
       </div>
       <div class="btns">
         <button class="btn" data-a="move"></button>
+        <button class="btn ghost" data-a="treat">${icon('berry')}Treat</button>
         <button class="btn ghost" data-a="name">Rename</button>
         <button class="btn ghost" data-a="free">Release</button>
       </div>
@@ -118,6 +132,10 @@ export function openKin(ui, kin, askForRoom) {
     else b.textContent = save.skein.length < G.slots ? 'Walk with me' : 'Swap in';
     b.disabled = walking() && save.skein.length < 2; // someone has to walk with you
     $(page, '[data-a=free]').disabled = save.kin.length < 2;
+    const t = $(page, '[data-a=treat]');
+    t.hidden = G.army || !save.built.garden;
+    t.innerHTML = `${icon('berry')}Treat (${save.treats})`;
+    t.disabled = save.treats < 1;
   };
   label();
 
@@ -162,6 +180,11 @@ export function openKin(ui, kin, askForRoom) {
     const a = e.target.closest('[data-a]')?.dataset.a;
     if (!a) return;
     ui.snd('tap');
+    if (a === 'treat' && G.bonds.treat(kin)) {
+      ui.back();
+      openKin(ui, kin, askForRoom); // with its new hearts and level
+      stage.actors.solo?.rig.play('cheer', 1.2);
+    }
     if (a === 'name') rename();
     if (a === 'move') move();
     if (a === 'free') release();
@@ -181,7 +204,7 @@ export function openKin(ui, kin, askForRoom) {
 
 /* ============================== pattern book ============================== */
 export function openBook(ui) {
-  const { blends, met } = ui.G.save,
+  const { blends, met, chart } = ui.G.save,
     found = id => blends[id] || blends['~' + id], // woven, or seen bursting in a fight
     color = id => cssColor(ELEMENTS[id].color),
     dyed = (id, text = '') => `<span style="color:${color(id)}">${icon(id)}${text}</span>`;
@@ -205,6 +228,9 @@ export function openBook(ui) {
     <div class="pairs">${HYBRIDS.map(pair).join('')}</div>
     <h3>Who beats whom</h3>
     <p class="wheel">${['tide', 'ember', 'gale', 'stone', 'tide'].map(e => dyed(e, ELEMENTS[e].name)).join('<em>beats</em>')}</p>
+    <h3>Every weave there is</h3>
+    <button class="idea hot" data-chart><span class="ico">${ICON.chart}</span>
+      <span><b>Weave chart</b>${Object.keys(chart).length} of 64 pairs woven</span></button>
     <h3>Kin of the forest</h3>
     <div class="folk"></div>
     <p class="note">Press and hold a kin you have bound to see it up close.</p>`,
@@ -226,6 +252,16 @@ export function openBook(ui) {
     );
     if (bound) ui.hold($(row, 'img'), makeKin(gene, GROWTH.stageAt[1]));
     $(page, '.folk').append(row);
+  }
+  const button = $(page, '[data-chart]');
+  button.onclick = () => {
+    ui.snd('tap');
+    openChart(ui);
+  };
+  // squads are woven by the dozen: the chart is for the story
+  if (ui.G.army) {
+    button.previousElementSibling.remove();
+    button.remove();
   }
   ui.open(page);
 }

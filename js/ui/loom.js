@@ -12,6 +12,7 @@ import {
   speciesGene,
   makeKin,
   GROWTH,
+  LOOK_COUNT,
 } from '../kin/genome.js';
 import { MOVES, TRAITS, moveName } from '../game/moves.js';
 import { $, $$, el, esc } from '../core/util.js';
@@ -39,6 +40,7 @@ export function openLoom(ui, lab) {
     spirit = null,
     child = null, // what the two of them would become
     filling = 'body', // the slot your next tap fills
+    look = 0, // which pattern of the same pair
     age = 0, // the growth stage on show, 0 = the one it would be born with
     busy = false; // the ceremony is running
 
@@ -47,7 +49,8 @@ export function openLoom(ui, lab) {
     'screen loom' + (lab ? ' lab' : ''),
     `<header>
       <button class="round small" data-back aria-label="Back">${ICON.back}</button>
-      <h2>${lab ? 'Merge lab' : 'The Loom'}</h2><span></span>
+      <h2>${lab ? 'Merge lab' : 'The Loom'}</h2>
+      <button class="btn ghost small again" hidden>${icon('dice')}Other look</button><span></span>
     </header>
     <div class="gap"></div>
     <div class="panel cloth">
@@ -63,7 +66,8 @@ export function openLoom(ui, lab) {
   );
   const info = $(page, '.info'),
     list = $(page, '.list'),
-    button = $(page, '.weave');
+    button = $(page, '.weave'),
+    again = $(page, '.again');
 
   /* ---------- drawing ---------- */
   const drawSlot = (name, kin, title, hint) => {
@@ -100,7 +104,14 @@ export function openLoom(ui, lab) {
     drawSlot('body', body, 'Body', 'gives the shape and the move');
     drawSlot('spirit', spirit, 'Spirit', 'gives color, features and an echo');
     $(page, '[data-swap]').disabled = !body && !spirit;
-    child = pair ? weave(body, spirit, pairSeed(body, spirit)) : null;
+    if (!pair) look = 0;
+    child = !pair
+      ? null
+      : lab
+        ? weave(body, spirit, pairSeed(body, spirit), { look })
+        : G.child(body, spirit, look);
+    again.hidden = !pair || !(lab || G.village.level('loom'));
+    again.nextElementSibling.hidden = !again.hidden;
     if (child && !age) age = stageOf(child.level);
     // the 3D stage: the two parents with their child between them, or whoever you have picked so far
     stage.put('body', pair ? body : null);
@@ -117,6 +128,7 @@ export function openLoom(ui, lab) {
       h.classList.toggle('on', h.kin === body || h.kin === spirit);
       $(h, '.tag').textContent = h.kin === body ? 'Body' : h.kin === spirit ? 'Spirit' : '';
     }
+    ui.reAim(); // the panel has a new height now
   };
 
   /* ---------- choosing ---------- */
@@ -188,7 +200,7 @@ export function openLoom(ui, lab) {
       void words.offsetWidth;
       words.classList.add('in');
     });
-    const made = lab ? child : G.weaveKin(body, spirit).child;
+    const made = lab ? child : G.weaveKin(body, spirit, look).child;
     if (lab) pool.push(made);
     await new Promise(done => {
       const b = el('button', 'btn', lab ? 'Keep weaving' : 'Welcome it');
@@ -223,6 +235,13 @@ export function openLoom(ui, lab) {
     });
   };
 
+  again.onclick = () => {
+    if (busy) return;
+    look = (look + 1) % LOOK_COUNT;
+    ui.snd('swish');
+    age = age || 1;
+    draw();
+  };
   page.onclick = e => {
     if (e.target.closest('[data-back]')) return ui.back();
     if (busy) return;

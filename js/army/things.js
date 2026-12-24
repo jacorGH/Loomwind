@@ -9,6 +9,7 @@ import { elementOf, speciesGene } from '../kin/genome.js';
 import { ARMY } from '../config.js';
 import { clamp, damp, rand, TAU, dist2 } from '../core/util.js';
 import { wayHome } from './roads.js';
+import { envMaterial } from '../world/envlook.js';
 import { SPOTS } from '../world/layout.js';
 
 const _m = new THREE.Matrix4(),
@@ -108,6 +109,11 @@ export class Cocoon {
     this.speed = 0;
     this.yaw = rand(0, TAU);
     this.t = rand(0, 5);
+    this.shape();
+    this.G.scene.add(this.mesh);
+    this.pop = 0;
+  }
+  shape() {
     this.mesh = cocoonMesh();
     const u = this.mesh.material.uniforms;
     u.uWrap.value = 1;
@@ -118,8 +124,6 @@ export class Cocoon {
     this.mesh.material.depthWrite = true;
     this.mesh.castShadow = true;
     this.mesh.visible = true;
-    this.G.scene.add(this.mesh);
-    this.pop = 0;
   }
   get alive() {
     return !this.gone;
@@ -168,7 +172,7 @@ export class Cocoon {
       ? ARMY.carrySlow +
         (ARMY.carryFast - ARMY.carrySlow) * clamp((n - this.need) / Math.max(1, this.need))
       : 0;
-    this.speed = damp(this.speed, top, 4, dt);
+    this.speed = damp(this.speed, top * (1 + this.G.perk('carry')), 4, dt);
     const lit = this.G.save.lit;
     if (going && (!this.way || this.known !== lit.length)) {
       if (!this.way) this.G.audio.play('lift', { at: p });
@@ -204,6 +208,9 @@ export class Cocoon {
       sway = this.speed > 0.4 ? Math.sin(this.t * 13) * 0.07 : Math.sin(this.t * 1.7) * 0.02,
       s = this.size * (0.3 + 0.7 * this.pop);
     m.visible = dist2(p, this.G.player.pos) < 60;
+    this.sit(m, p, s, sway);
+  }
+  sit(m, p, s, sway) {
     m.position.set(p.x, p.y + this.size * 0.86 + this.lift + Math.abs(sway) * 0.5, p.z);
     m.scale.set(s * 0.86, s * 1.12, s * 0.86);
     m.rotation.set(0.5 + sway, this.yaw * 0.6, sway * 1.5);
@@ -239,16 +246,59 @@ export class Cocoon {
       G.fx.silk(to, 34, 4.4, 0);
       G.audio.play('weave1', { at: to });
       this.A.arriving.delete(this);
-      this.A.hatched(this);
+      this.deliver();
       this.dispose();
       return false;
     });
+  }
+  deliver() {
+    this.A.hatched(this);
   }
   dispose() {
     this.gone = true;
     this.mesh.removeFromParent();
     this.mesh.geometry.dispose();
     this.mesh.material.dispose();
+  }
+}
+
+/* A lost piece of a sewing box, from world/notions.js. Heavier than a cocoon, and it always goes to
+   the Loom's keeper: what is inside is not somebody, but something you get to keep. */
+const shapes = {};
+export class Notion extends Cocoon {
+  constructor(A, def) {
+    super(A, {
+      id: def.id,
+      def,
+      gene: speciesGene('brandle'),
+      level: 1,
+      give: 0,
+      need: def.need,
+      x: def.at[0],
+      z: def.at[1],
+    });
+    this.isNotion = true;
+    this.radius = def.size * 0.72;
+    this.yaw = def.need; // each lies its own way
+  }
+  shape() {
+    const d = this.def;
+    shapes.mat ||= envMaterial({ moss: false });
+    shapes[d.id] ||= d.make();
+    this.mesh = new THREE.Mesh(shapes[d.id], shapes.mat);
+    this.mesh.castShadow = this.mesh.receiveShadow = true;
+  }
+  sit(m, p, s, sway) {
+    m.position.set(p.x, p.y + this.lift + Math.abs(sway) * 0.4 - 0.02, p.z);
+    m.scale.setScalar(this.def.size * (0.3 + 0.7 * this.pop));
+    m.rotation.set(sway * 0.6, this.yaw, sway);
+  }
+  deliver() {
+    this.A.treasure(this);
+  }
+  dispose() {
+    this.gone = true;
+    this.mesh.removeFromParent(); // its shape is kept for the next game
   }
 }
 

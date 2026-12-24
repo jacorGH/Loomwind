@@ -5,6 +5,21 @@ import { World } from '../world/world.js';
 import { ZONES, SPOTS } from '../world/layout.js';
 import { groundHeight } from '../world/ground.js';
 import { Shade } from './shade.js';
+import { Perks } from './perks.js';
+import { Chain } from './chain.js';
+import { Loot } from './loot.js';
+import { Finds } from './finds.js';
+import { Wishes } from './wishes.js';
+import { Bonds, HEARTS } from './bonds.js';
+import { Village } from './village.js';
+import { lastTrick } from './champions.js';
+import { Wonders } from './wonders.js';
+import { Sampler } from './sampler.js';
+import { fillIn } from './chart.js';
+import { Tips } from './tips.js';
+import { DAY } from '../world/hours.js';
+import { env } from '../world/envlook.js';
+import { CHARMS, charmById, CHARM_SLOTS } from './charms.js';
 import { FX, MARK } from './fx.js';
 import { Fight } from './fight.js';
 import { Player, Bind, Cam } from './player.js';
@@ -32,20 +47,27 @@ import {
   AFTER_CHOICE,
   ELDER,
   ELDER_TALK,
+  ELDER_HINTS,
   WEAVERS,
   GATE_NO,
   GATE_YOUNG,
-  TIPS,
   STARTERS,
 } from './story.js';
 import { settings, newSave, storeGame, storeArmy } from '../core/save.js';
 import { Army } from '../army/army.js';
 import { input } from '../core/input.js';
+import { buzz } from '../core/phone.js';
+import { icon } from '../ui/icons.js';
 import { clamp, damp, rand, pick, TAU, dist2, angleTo } from '../core/util.js';
+
+const BUTTONS_PER_GIFT = 4;
 
 export class Game {
   constructor(scene, camera, audio) {
     this.C = C;
+    this.Q = Q;
+    this.night = null; // only during a Long Night, see night.js
+    this.king = null; // the big one at the end of five rooms
     this.scene = scene;
     this.camera = camera;
     this.audio = audio;
@@ -72,10 +94,11 @@ export class Game {
     this.rallyT = 0;
     this.saveT = 0;
     this.near = null;
-    this.tipQ = [];
+    this.tips = new Tips(this);
     this.nestsOff = false;
     this.motes = [];
     this.dying = [];
+    this.chat = []; // how often you have talked to each of the weavers
     this.thrifty = false; // set when the phone is struggling: fewer true shadows
   }
   get trueShadows() {
@@ -91,6 +114,15 @@ export class Game {
     this.bind = new Bind(this);
     this.cam = new Cam(this, this.camera);
     this.nests = new Nests(this);
+    this.perks = new Perks(this);
+    this.chain = new Chain(this);
+    this.loot = new Loot(this);
+    this.finds = new Finds(this);
+    this.wishes = new Wishes(this);
+    this.bonds = new Bonds(this);
+    this.village = new Village(this);
+    this.wonders = new Wonders(this);
+    this.sampler = new Sampler(this);
     const V = (o, [x, z], yaw) => {
       const h = new Human(o);
       h.group.position.set(x, groundHeight(x, z), z);
@@ -153,11 +185,22 @@ export class Game {
     this.npcs = [this.elder, this.tamsin, this.corrow];
   }
 
+  /* how much of something your stitches, charms and boons add up to. See perks.js */
+  perk(id) {
+    return this.perks.of(id);
+  }
+  get maxSpools() {
+    return C.PLAYER.spools + this.perk('spools');
+  }
+
   /* ============================== starting and saving ============================== */
   start(save) {
     this.clearField();
     this.save = save;
     this.time = 0;
+    this.finds.start(save);
+    this.bonds.reset();
+    this.world.hours.clock = save.clock;
     const s = save,
       W = this.world;
     this.quest = s.quest;
@@ -175,17 +218,27 @@ export class Game {
     this.paused = false;
     this.frozen = false;
     this.audio.mode = 'calm';
+    this.perks.reset();
+    if (!s.giantsMode) this.perks.refresh();
     if (s.giantsMode) {
       this.army = new Army(this, s);
+      this.perks.refresh();
       this.hud.enterArmy(this.army);
       this.army.muster();
     } else if (s.quest >= Q.gate || s.flags.freed) this.makeBoss();
+    this.wishes.fill();
+    this.wonders.reset();
+    this.village.start();
     this.hud.refresh();
     this.hud.objective();
     this.starterShow(this.army ? !s.squads.length : s.quest === Q.choose);
+    this.sampler.reload();
+    if (this.sampler.catchUp())
+      this.hud.toast(`Your sampler has ${this.sampler.count} patches already`, 'sampler');
   }
   place(x, z, yaw) {
     const P = this.player;
+    this.loot.gather();
     P.pos.set(x, groundHeight(x, z), z);
     P.yaw = yaw;
     P.vx = P.vz = P.kx = P.kz = 0;
@@ -206,6 +259,7 @@ export class Game {
     this.wilds = [];
     for (const c of this.skein) c.dispose();
     this.skein = [];
+    this.village?.leave();
     for (const d of this.dying) d.km.dispose();
     this.dying = [];
     if (this.boss) {
@@ -218,7 +272,20 @@ export class Game {
       this.army = null;
     }
     this.motes = [];
-    this.tipQ = [];
+    this.loot?.clear();
+    this.chain?.reset();
+    this.flow?.clear();
+    this.finds?.sweep();
+    if (this.night) {
+      this.night = null;
+      this.world.hours.goal = this.world.hours.long = 0;
+      if (this.fence) this.fence.goal = this.fence.on = 0;
+      this.fence?.update(0);
+    }
+    this.king = null;
+    this.wonders?.clearTangle();
+    this.bout = null;
+    this.tips.clear();
     this.hud?.wipe();
     this.bossFight = false;
     this.nestsOff = false;
@@ -233,11 +300,12 @@ export class Game {
     if (this.army ? !s.squads.length : !s.kin.length) return; // nothing worth keeping yet
     this.army?.pack();
     s.hp = Math.round(P.hp);
-    if (!this.bossFight && !P.down && !this.frozen && P.pos.z > -60) {
+    if (!this.bossFight && !P.down && !this.frozen && !this.night && P.pos.z > -60) {
       s.pos = [Math.round(P.pos.x * 10) / 10, Math.round(P.pos.z * 10) / 10];
       s.yaw = Math.round(P.yaw * 100) / 100;
     }
     s.quest = this.quest;
+    this.sampler.keep();
     for (const c of this.skein)
       c.kin.hurt = c.away ? 0.5 : Math.round((c.hp / c.maxHp) * 100) / 100;
     if (!(this.army ? storeArmy(s) : storeGame(s)) && !this.cannotSave) {
@@ -246,15 +314,20 @@ export class Game {
     }
   }
   get slots() {
-    return this.save.flags.freed ? C.COMPANION.slotsAfterWarden : C.COMPANION.slots;
+    return (
+      (this.save.flags.freed ? C.COMPANION.slotsAfterWarden : C.COMPANION.slots) + this.perk('slot')
+    );
   }
-  /* make the kin at your heels match the saved list */
+  /* make the kin at your heels match the saved list, or the ones tonight's pattern lent you */
   syncSkein() {
-    const want = this.save.skein
-      .map(id => this.save.kin.find(k => k.id === id))
-      .filter(Boolean)
-      .slice(0, this.slots);
-    this.save.skein = want.map(k => k.id);
+    const lent = this.night?.lent,
+      want =
+        lent ||
+        this.save.skein
+          .map(id => this.save.kin.find(k => k.id === id))
+          .filter(Boolean)
+          .slice(0, this.slots);
+    if (!lent) this.save.skein = want.map(k => k.id);
     for (const c of this.skein) if (!want.includes(c.kin)) c.dispose();
     this.skein = want.map((k, i) => {
       let c = this.skein.find(q => q.kin === k && !q.gone);
@@ -273,6 +346,7 @@ export class Game {
       return c;
     });
     this.hud.skein();
+    this.village.settle();
   }
 
   /* ============================== finding things ============================== */
@@ -357,12 +431,7 @@ export class Game {
     this.cam.kick(v * (at ? clamp(1.3 - dist2(at, this.player.pos) / 18, 0, 1) : 1));
   }
   haptic(p) {
-    if (settings.haptics && navigator.vibrate)
-      try {
-        navigator.vibrate(p);
-      } catch {
-        /* not supported */
-      }
+    if (settings.haptics) buzz(p);
   }
   perfectDodge(src) {
     const P = this.player;
@@ -374,12 +443,15 @@ export class Game {
     this.audio.play('perfect');
     this.haptic([10, 20, 10]);
     this.fx.marks.add(MARK.heal, P.pos.x, P.pos.z, 1.8, 0xbfd8ff, 0.6);
+    this.chain.add(4, 'perfect');
+    this.perks.perfect();
     this.tell('perfect');
     void src;
   }
   healPlayer(f) {
     const P = this.player;
     if (P.down) return;
+    if (this.night) f *= C.NIGHT.heal;
     P.hp = Math.min(P.maxHp, P.hp + P.maxHp * f);
     this.fx.heal(P.pos, 7);
     this.audio.play('mote');
@@ -400,6 +472,21 @@ export class Game {
     this._f1 = null;
     this.save.met[id] ||= 1;
     return w;
+  }
+  /* the same for any pattern at all: hybrids of the Long Night, the halves of a splitting champion */
+  addKin(gene, level, home, x, z, o) {
+    const w = new Wild(this, makeKin(gene, Math.max(1, level)), home, x, z, o);
+    this.wilds.push(w);
+    this._f1 = null;
+    return w;
+  }
+  /* how many wild kin may go for you at the same time. The rest circle and wait */
+  get maxAttackers() {
+    return C.WILD.maxAttackers + (this.night ? Math.floor(this.night.depth / C.NIGHT.bold) : 0);
+  }
+  /* a kin's size, with everything that makes it grow */
+  sizeOf(kin) {
+    return scaleOf(kin) * (1 + this.perk('kinSize'));
   }
   wildBonus() {
     return this.save.flags.freed ? 4 : 0;
@@ -467,12 +554,21 @@ export class Game {
     this.audio.cry(t, 0.6);
     this.hitStop(0.05, 0.14);
     this.save.stats.calmed++;
+    this.chain.add(2, 'calm');
+    this.perks.calmed(t.pos);
+    if (t.elite) lastTrick(t);
+    this.night?.calmed();
+    this.tell('calm', t);
     if (this.army) return this.army.calmed(t, c);
+    if (t.sack) t.spill();
+    else this.loot.fromKin(t, c);
+    this.lastOne(t);
     this.gainXp(C.WILD.xp + C.WILD.xpPerLevel * t.kin.level, c);
-    if (Math.random() < C.WILD.silkChance && this.save.spools < C.PLAYER.spools)
+    const some = this.night ? C.NIGHT.motes : 1;
+    if (Math.random() < C.WILD.silkChance * some && this.save.spools < this.maxSpools)
       this.dropMote('silk', c);
     for (let i = 0; i < 3; i++)
-      if (Math.random() < C.WILD.moteChance && this.player.hp < this.player.maxHp)
+      if (Math.random() < C.WILD.moteChance * some && this.player.hp < this.player.maxHp)
         this.dropMote('heal', c);
     if (this.quest === Q.calm) this.advance(Q.bind);
     this.hud.refresh();
@@ -504,7 +600,7 @@ export class Game {
         if (d < 0.6) {
           this.motes.splice(i, 1);
           if (m.kind === 'silk') {
-            this.save.spools = Math.min(C.PLAYER.spools, this.save.spools + 1);
+            this.save.spools = Math.min(this.maxSpools, this.save.spools + 1);
             this.audio.play('mote');
             this.hud.refresh();
           } else {
@@ -541,6 +637,12 @@ export class Game {
     s.stats.bound++;
     const joins = s.skein.length < this.slots;
     if (joins) s.skein.push(kin.id);
+    this.chain.add(5, 'bind');
+    this.night?.calmed();
+    if (this.king === t) this.king = null;
+    this.loot.fromKin(t, t.center().clone());
+    if (Math.random() < this.perk('freeSpool')) s.spools = Math.min(this.maxSpools, s.spools + 1);
+    if (this.bout) this.bout.foes++;
     this.audio.play('bound', { at: t.pos });
     this.haptic([15, 30, 15, 30, 40]);
     this.slowMo(0.45, 0.6);
@@ -591,12 +693,12 @@ export class Game {
       return false;
     });
     P.rig.play('cheer', 1.3);
-    this.tell('captured');
+    this.tell('bound', kin);
   }
 
   /* ============================== growing ============================== */
   gainXp(n, at) {
-    n = Math.round(n);
+    n = Math.round(n * (1 + this.perk('xp')) * (this.night ? C.NIGHT.xp : 1));
     const s = this.save;
     this.hud.xp(n, at);
     s.xp += n;
@@ -609,7 +711,8 @@ export class Game {
       this.audio.play('level');
       this.hud.toast(`You reached level ${s.level}`);
     }
-    for (const k of s.kin) this.kinXp(k, s.skein.includes(k.id) ? n : n * C.WILD.benchXp);
+    const home = this.village.level('den') > 1 ? 1 : C.WILD.benchXp;
+    for (const k of s.kin) this.kinXp(k, s.skein.includes(k.id) ? n : n * home);
     this.hud.skein();
     this.checkHybrid();
   }
@@ -627,7 +730,7 @@ export class Game {
     if (c) {
       c.refresh();
       c.hp = Math.min(c.maxHp, c.hp + c.maxHp * 0.35);
-      c.scale = scaleOf(k);
+      c.scale = this.sizeOf(k);
       c.km.group.scale.setScalar(c.scale);
       if (!c.away) {
         this.fx.heal(c.pos, 8);
@@ -636,6 +739,7 @@ export class Game {
       this.audio.play('level');
     }
     if (stageOf(k.level) !== st) {
+      this.tell('grew', k);
       if (c) this.evolve(c);
       else k.grewQuietly = true;
     }
@@ -674,10 +778,17 @@ export class Game {
 
   /* ============================== the Loom ============================== */
   /* both parents are used up; the child takes their place in the skein if either was in it */
-  weaveKin(body, spirit) {
+  /* what two kin would become. look = ask the Loom for another pattern of the same pair */
+  child(body, spirit, look = 0) {
+    return weave(body, spirit, pairSeed(body, spirit), { look, kept: this.village.kept });
+  }
+  weaveKin(body, spirit, look) {
     const s = this.save,
-      child = weave(body, spirit, pairSeed(body, spirit));
+      child = this.child(body, spirit, look);
     child.id = newId();
+    // half of what they felt for you lives on
+    child.love = Math.round(((body.love || 0) + (spirit.love || 0)) * 0.5);
+    child.bond = HEARTS.filter(h => child.love >= h).length;
     const slots = [body.id, spirit.id]
       .map(id => s.skein.indexOf(id))
       .filter(i => i >= 0)
@@ -697,6 +808,7 @@ export class Game {
     s.blends[el] = (s.blends[el] || 0) + 1;
     this.syncSkein();
     this.checkHybrid();
+    this.tell('woven', { child, body, spirit });
     this.store();
     return { child, isNew };
   }
@@ -753,11 +865,13 @@ export class Game {
   /* what to do next, in words and as a place on the map */
   goalText() {
     if (this.army) return this.army.goalText();
+    if (this.night) return this.night.goalText();
     const g = QUESTS[this.quest].goal;
     return typeof g === 'function' ? g(this) : g;
   }
   goalAt() {
     if (this.army) return this.army.goalAt();
+    if (this.night) return null;
     return QUESTS[this.quest].at?.(this) || null;
   }
   advance(n) {
@@ -766,29 +880,32 @@ export class Game {
     this.hud.objective(true);
     if (n >= Q.gate && !this.boss) this.makeBoss();
     this.starterShow(false);
+    this.wishes.fill();
+    this.village.look();
     this.store();
   }
+  /* Something happened. Whoever keeps count of things hears about it here. */
   tell(ev, data) {
-    const F = this.save.flags,
-      tip = {
-        bindStart: 'bind',
-        dazed: 'dazed',
-        reaction: 'reaction',
-        perfect: 'perfect',
-        snap: 'snap',
-        pull: 'pull',
-      }[ev];
+    const tip = {
+      bindStart: 'bind',
+      dazed: 'dazed',
+      reaction: 'reaction',
+      perfect: 'perfect',
+      snap: 'snap',
+      pull: 'pull',
+      chain: 'chain',
+      tufts: 'purse',
+    }[ev];
     if (ev === 'reaction') this.save.blends['~' + data] = 1;
     if (tip) this.tip(tip);
-    void F;
+    if (ev === 'tufts' && this.save.tufts >= 15 && (this.army || this.save.stats.bound))
+      this.tip('stitch');
+    if (ev === 'woven') fillIn(this, data.body, data.spirit);
+    this.wishes.note(ev, data);
+    this.sampler.note(ev, data);
   }
   tip(id) {
-    if (this.army) return this.army.tip(id);
-    const F = this.save.flags,
-      k = 'tip_' + id;
-    if (F[k] || !TIPS[id]) return;
-    F[k] = 1;
-    this.tipQ.push(typeof TIPS[id] === 'function' ? TIPS[id]() : TIPS[id]);
+    this.tips.want(id);
   }
 
   /* ============================== places and people ============================== */
@@ -796,7 +913,7 @@ export class Game {
     if (this.army) return this.army.findNear();
     const P = this.player.pos,
       W = this.world;
-    if (this.fighting || this.frozen || this.bossFight || this.player.down) return null;
+    if (this.pinned || this.frozen || this.player.down) return null;
     const L = [];
     const e = dist2(P, this.elder.group.position);
     if (e < 2.6) L.push([e, { icon: 'talk', text: 'Talk', do: () => this.talkElder() }]);
@@ -812,6 +929,10 @@ export class Game {
       L.push([l + 0.5, { icon: 'loom', text: 'Weave', do: () => this.hud.openLoom() }]);
     const sp = Math.hypot(P.x - SPOTS.spring[0], P.z - SPOTS.spring[1]);
     if (sp < 3.2) L.push([sp, { icon: 'rest', text: 'Rest', do: () => this.rest(-1) }]);
+    for (const q of [this.finds, this.village, this.bonds, this.wonders]) {
+      const n = q.near(P);
+      if (n) L.push(n);
+    }
     W.shrines.forEach((s, i) => {
       const d = Math.hypot(P.x - s.x, P.z - s.z);
       if (d < 2.6)
@@ -834,6 +955,10 @@ export class Game {
     L.sort((a, b) => a[0] - b[0]);
     return L[0]?.[1] || null;
   }
+  /* no walking away right now: a fight is on, or the Long Night */
+  get pinned() {
+    return this.fighting || this.bossFight || !!this.night;
+  }
   faceNpc(n) {
     const P = this.player;
     n.yaw = angleTo(n.group.position, P.pos);
@@ -852,8 +977,14 @@ export class Game {
         await this.hud.say(ELDER, AFTER_CHOICE(settings.name, SPECIES[id].name), this.elder);
         this.advance(Q.walk);
         this.tip('move');
-      } else
-        await this.hud.say(ELDER, ELDER_TALK[QUESTS[this.quest].id] || ELDER_TALK.free, this.elder);
+      } else {
+        const lines = ELDER_TALK[QUESTS[this.quest].id] || ELDER_TALK.free,
+          hint = this.quest > Q.bind && ELDER_HINTS.find(([when]) => when(this));
+        // the path first, and once you know that, whatever else is worth a word
+        const again = this.toldQuest === this.quest;
+        this.toldQuest = this.quest;
+        await this.hud.say(ELDER, hint ? [...(again ? [] : lines), hint[1]] : lines, this.elder);
+      }
     } finally {
       this.frozen = false;
       this.busyTalk = false;
@@ -909,8 +1040,10 @@ export class Game {
     this.faceNpc(n);
     this.frozen = true;
     try {
-      const w = WEAVERS[i];
-      await this.hud.say(w.name, this.save.flags.freed ? w.late : w.lines, n);
+      const w = WEAVERS[i],
+        L = [this.save.flags.freed ? w.late : w.lines, ...w.more(this).filter(Boolean)],
+        k = (this.chat[i] = (this.chat[i] ?? -1) + 1); // they have more to say if you ask again
+      await this.hud.say(w.name, L[k % L.length], n);
     } finally {
       this.frozen = false;
       this.busyTalk = false;
@@ -931,7 +1064,7 @@ export class Game {
       if (c.away) c.wake();
       c.hp = c.maxHp;
     }
-    s.spools = C.PLAYER.spools;
+    s.spools = this.maxSpools;
     this.audio.play('shrine');
     this.fx.marks.add(MARK.heal, P.pos.x, P.pos.z, 4, 0xffd68a, 1.1);
     this.healAll(0);
@@ -940,10 +1073,114 @@ export class Game {
     this.hud.refresh();
     this.store();
     if (fresh) {
+      this.tell('light', i);
       this.hud.toast(`${W.shrines[i].name} lantern lit`);
       this.tip(this.army ? 'lantern' : 'ring');
     } else this.hud.openLanterns(i);
   }
+  /* ---------- things you own ---------- */
+  gainCharm(id) {
+    const s = this.save,
+      c = charmById(id);
+    if (!c || s.charms.includes(id)) return;
+    s.charms.push(id);
+    const worn = s.worn.length < CHARM_SLOTS;
+    if (worn) s.worn.push(id);
+    this.perks.refresh();
+    this.hud.prize(
+      c.icon,
+      c.name,
+      c.text,
+      worn ? 'You pin it to your cloak.' : 'It is in your charm box.',
+    );
+    this.tell('charm', id);
+    this.store();
+  }
+  foundButton(b) {
+    const s = this.save,
+      n = s.buttons.length;
+    this.flow.note(
+      'button',
+      () => `${icon('button')}<b>${n}</b><span>of ${this.finds.count} lost buttons</span>`,
+      {
+        good: true,
+        time: 3.4,
+      },
+    );
+    this.tell('button', b.id);
+    // every fourth button, Tamsin sews you something. All of them, and she outdoes herself
+    if (n >= (s.gifts + 1) * BUTTONS_PER_GIFT) {
+      s.gifts++;
+      this.fight.later(1.4, () => {
+        const L = CHARMS.filter(c => !s.charms.includes(c.id));
+        this.hud.toast('Tamsin sews you something for the buttons', 'button');
+        if (L.length) this.gainCharm(pick(L).id);
+        else this.loot.give('moon', 1);
+      });
+    }
+    if (n === this.finds.count) {
+      if (!s.dyes.includes('gold')) s.dyes.push('gold');
+      this.loot.give('moon', 3);
+      this.hud.prize(
+        'button',
+        'Every last button',
+        'Tamsin has made you a cloak of gold. You can put it on in Settings.',
+      );
+    }
+    this.store();
+  }
+  /* a kin that loves you may throw itself in front of a blow. Gives back true if one did */
+  kinCover(src) {
+    return !this.army && this.bonds.cover(src);
+  }
+  /* sleep until it is dark, or until it is light again */
+  sleep(night) {
+    return this.hud.curtain(
+      () => {
+        this.save.clock = this.world.hours.clock = night ? 0.84 : 0.31;
+        for (const k in this.nests.z) this.nests.z[k].first = true;
+        this.place(this.player.pos.x, this.player.pos.z, this.player.yaw);
+        this.store();
+      },
+      night ? 'You doze off until nightfall' : 'You sleep until the birds wake you',
+    );
+  }
+
+  /* ---------- a fight, from the first bark to the last ---------- */
+  boutBegins() {
+    this.bout = { t: 0, foes: 0, hurt: 0 };
+    this.perks.bout();
+    this.bonds.bout();
+  }
+  /* the last foe standing goes down in style */
+  lastOne(t) {
+    if (this.bout) this.bout.foes++;
+    if (this.bossFight || !this.bout || this.bout.foes < 2 || this.night?.more) return;
+    const P = this.player.pos;
+    if (this.wilds.some(w => w.alive && w.angry && dist2(w.pos, P) < 22)) return;
+    this.slowMo(0.22, 0.7);
+    this.cam.punch(6);
+    this.audio.play('lastHit', { at: t.pos });
+    this.fx.marks.add(MARK.wave, t.pos.x, t.pos.z, 6, 0xffe6b0, 0.7);
+    this.haptic([20, 40, 40]);
+  }
+  boutEnds() {
+    const b = this.bout;
+    this.bout = null;
+    if (!b || !b.foes || this.player.down) return;
+    this.chain.t = Math.min(this.chain.t, 1);
+    if (!this.army) this.bonds.afterFight(b.foes);
+    if (b.foes < 2) return;
+    if (!b.hurt) {
+      const got = 3 + b.foes * 2;
+      this.loot.give('tuft', got);
+      this.flow.note('clean', () => `${icon('star')}<b>Untouched</b><small>+${got}</small>`, {
+        good: true,
+      });
+    }
+    this.tell('bout', b);
+  }
+
   travel(i) {
     const [x, z] =
       i < 0
@@ -1090,6 +1327,7 @@ export class Game {
     this._f1 = null;
   }
   async wardenFreed(B) {
+    if (this.night) return this.night.shadowGone(B);
     this.bossFight = false;
     this._f1 = null;
     this.busyTalk = true;
@@ -1126,6 +1364,7 @@ export class Game {
     this.save.flags.freed = 1;
     this.quest = Q.warden;
     this.advance(Q.free);
+    this.tell('warden');
     this.gainXp(260, B.pos);
     this.cam.shot = null;
     this.hud.cinema(false);
@@ -1156,6 +1395,7 @@ export class Game {
     this.haptic([60, 60, 120]);
     this.slowMo(0.4, 1);
     await new Promise(r => setTimeout(r, 1500));
+    if (this.night) return this.night.over(false);
     await this.hud.curtain(() => {
       this.fight.clear();
       this.fx.clear();
@@ -1207,8 +1447,13 @@ export class Game {
     } else if (c.away) this.hud.hint(`${c.kin.name} is resting`);
   }
   rally() {
-    if (this.army) return this.army.charge();
-    if (this.rallyT > 0 || this.frozen || this.player.down) return;
+    if (this.army) return this.army.callGiant();
+    if (this.frozen || this.player.down) return;
+    if (this.chain.flare >= 1) {
+      if (this.chain.worthIt()) return this.chain.great();
+      this.hud.hint('The Great Weave is ready. Save it for a fight');
+    }
+    if (this.rallyT > 0) return;
     this.rallyT = C.COMPANION.rally.cooldown;
     const L = this.skein.filter(c => !c.away);
     L.forEach((c, i) => c.rally(i, L.length));
@@ -1266,17 +1511,26 @@ export class Game {
   /* once a frame, after everyone has moved */
   draw() {
     const S = this.shade;
+    this.loot.draw();
+    this.finds.draw();
     this.camera.updateMatrixWorld();
     for (const n of this.npcs) n.group.visible = this.inSight(n.group.position, 2, 48);
+    for (const f of this.village.folk) f.km.group.visible = this.inSight(f.pos, f.height, 44);
     for (const w of this.wilds) w.km.group.visible = this.inSight(w.pos, w.height, 52);
     if (this.boss) this.boss.km.group.visible = this.inSight(this.boss.pos, this.boss.height, 80);
     for (const g of this.army?.giants || []) g.km.group.visible = this.inSight(g.pos, g.height, 76);
+    // no tree may hide a giant that is awake
+    const big = this.army?.giant;
+    if (big)
+      env.uBig.value.set(big.pos.x, big.pos.y + big.height * 0.45, big.pos.z, big.height * 0.62);
+    else env.uBig.value.w = 0;
     S.begin();
     if (!this.trueShadows) {
       const put = (body, wide) => body.visible && S.put(body.position.x, body.position.z, wide);
       put(this.player.h.group, 0.95);
       for (const n of this.npcs) put(n.group, 0.95);
       for (const c of this.skein) if (!c.away) put(c.km.group, c.radius * 2.3 * c.appear);
+      for (const f of this.village.folk) put(f.km.group, f.radius * 2.3 * f.appear);
       for (const w of this.wilds) put(w.km.group, w.radius * 2.3 * w.appear);
       if (this.boss) put(this.boss.km.group, 4);
       for (const g of this.army?.giants || []) put(g.km.group, g.radius * 2.4);
@@ -1319,7 +1573,20 @@ export class Game {
     this.fight.update(dt);
     this.fx.update(dt);
     this.updateMotes(dt);
+    this.perks.update(dt);
+    this.chain.update(dt);
+    this.loot.update(dt);
+    this.finds.update(dt);
+    this.bonds.update(dt);
+    this.village.update(dt);
+    if (this.army || this.quest >= Q.gather) {
+      this.save.clock = (this.save.clock + dt / DAY) % 1;
+      W.hours.clock = this.save.clock;
+    }
     this.army?.update(dt);
+    this.night?.update(dt);
+    this.wonders.update(dt);
+    this.fence?.update(dt);
     this.cam.update(real);
     for (let i = this.dying.length - 1; i >= 0; i--) {
       const d = this.dying[i];
@@ -1356,8 +1623,9 @@ export class Game {
       if (d < 40) n.rig.update(dt);
     }
     for (const s of this.starters || []) {
-      s.c.face(angleTo(s.km.group.position, P.pos), dt, 2);
-      s.c.lookAt = { x: P.pos.x, y: P.pos.y, z: P.pos.z, h: 1.1 };
+      const you = s.watch || P.pos; // while you choose, the one in the picture looks into it
+      s.c.face(angleTo(s.km.group.position, you), dt, s.watch ? 5 : 2);
+      s.c.lookAt = { x: you.x, y: P.pos.y, z: you.z, h: 1.1 };
       s.c.tick(dt);
       s.km.group.position.set(s.x, groundHeight(s.x, s.z), s.z);
     }
@@ -1368,9 +1636,14 @@ export class Game {
     else this.calmT += dt;
     const was = this.fighting;
     this.fighting = foe || this.calmT < 1.2;
-    if (this.fighting && !was) this.audio.mode = this.bossFight ? 'boss' : 'fight';
+    if (this.fighting && !was) {
+      this.audio.mode = this.bossFight ? 'boss' : 'fight';
+      this.boutBegins();
+    }
+    if (this.bout) this.bout.t += dt;
     if (!this.fighting && was) {
       this.audio.mode = 'calm';
+      this.boutEnds();
       this.store();
     }
     if (this.lock && (!this.lock.alive || dist2(this.lock.pos, P.pos) > 24)) this.lockOn(null);
@@ -1379,7 +1652,7 @@ export class Game {
     if (z) this.audio.zone = z;
     if (z && z !== this.zoneName) {
       this.zoneName = z;
-      if (!this.frozen) this.hud.place(ZONES[z].name);
+      if (!this.frozen && !this.night) this.hud.place(ZONES[z].name);
       if (this.quest === Q.walk && z === 'first') this.advance(Q.calm);
     }
     if (
@@ -1392,7 +1665,7 @@ export class Game {
       this.save.flags.gate
     )
       this.meetWarden();
-    if (this.bossFight && this.boss) {
+    if (this.bossFight && this.boss && !this.night) {
       const q = ZONES.hem,
         d = Math.hypot(P.pos.x - q.x, P.pos.z - q.z);
       if (d > q.r - 0.5) {
@@ -1428,8 +1701,7 @@ export class Game {
       if (this.wilds.filter(q => q.angry).length > 1) this.tip('lock');
     }
     if (this.save.spools <= 2 && this.save.stats.bound > 0 && !this.army) this.tip('spools');
-    if (this.tipQ.length && !this.hud.tipping && !this.hud.cardE && !this.frozen)
-      this.hud.tip(this.tipQ.shift());
+    this.tips.update(dt);
   }
   calmTips(dt) {
     return (this._ct = (this._ct || 0) + dt);

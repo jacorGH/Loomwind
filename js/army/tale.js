@@ -2,6 +2,7 @@
 import { SPOTS, ZONES } from '../world/layout.js';
 import { settings } from '../core/save.js';
 import { LIST } from './giants.js';
+import { dist2, listOf } from '../core/util.js';
 
 const at = id => LIST.find(g => g.id === id).at;
 
@@ -61,8 +62,17 @@ export const STEPS = [
   },
   {
     id: 'free',
-    goal: () => 'Every giant is free. Any of them will spar with you',
-    at: () => null,
+    goal: A => {
+      const L = A.giants.filter(g => !g.won);
+      return L.length
+        ? `${listOf(L.map(g => g.def.name))} ${L.length > 1 ? 'are' : 'is'} still tied down`
+        : 'Every giant is free. Any of them will spar with you';
+    },
+    at: A => {
+      const P = A.G.player.pos,
+        L = A.giants.filter(g => !g.won).sort((a, b) => dist2(a.pos, P) - dist2(b.pos, P));
+      return L[0] ? [L[0].pos.x, L[0].pos.z] : null;
+    },
     done: () => false,
   },
 ];
@@ -75,8 +85,7 @@ export const GIFTS = {
   stone: 'they can take one more blow',
 };
 export const giftLine = threads => {
-  const L = threads.map(t => GIFTS[t]),
-    text = L.length > 1 ? `${L.slice(0, -1).join(', ')} and ${L[L.length - 1]}` : L[0];
+  const text = listOf(threads.map(t => GIFTS[t]));
   return text[0].toUpperCase() + text.slice(1) + '.';
 };
 
@@ -115,7 +124,10 @@ export const TALK = {
     'Thrum sang the whole forest to sleep once, long ago. Now it cannot stop.',
     'It will blow your army all over the Hem. Horn at the ready.',
   ],
-  free: ['Three of them, awake and in full color. I had forgotten how big the forest was.'],
+  free: [
+    'Awake and in full color, the lot of them. I had forgotten how big the forest was.',
+    'If there is one you have not met yet, bring everybody. The far glades grow them stubborn.',
+  ],
 };
 /* what the weavers in the village have to say in this mode */
 export const FOLK = [
@@ -147,6 +159,14 @@ export const TIPS = {
   ring: 'Swipe two thumbs the same way for the ring: squads, orders, lanterns and pages.',
   level: 'A whole squad levels up together. At level 4, and again at 8, they grow.',
   lantern: 'A lit lantern takes cocoons in too. Nobody has to walk all the way back to the Loom.',
+  chain:
+    'Throws, knots and bursts in a row make a chain. A long one makes your whole army stronger.',
+  flare: 'A giant is listening. Tap the glowing button in a fight, and it comes to help.',
+  purse:
+    'Tufts are for your war banner. Calm wild kin, unpick knots and keep long chains to find more.',
+  stitch: 'You can afford a stitch. Open the menu, then the Banner.',
+  notion: 'That is not a cocoon. Somebody lost it, and it is worth keeping. Have it carried home.',
+  bundle: 'Somebody hid a bundle here. Stand close and untie it.',
   empty: 'Everyone is resting at the Loom. Rest at any lantern, and they come out again.',
   full: 'That is as many as can walk with you. The rest wait at the Loom.',
 };

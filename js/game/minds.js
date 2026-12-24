@@ -3,10 +3,11 @@ import * as THREE from '../three.js';
 import { Actor } from './actor.js';
 import { MOVES } from './moves.js';
 import { MARK } from './fx.js';
-import { COMPANION, WILD, BOSS, ARMY } from '../config.js';
+import { COMPANION, WILD, BOSS, ARMY, WONDER } from '../config.js';
 import { ELEMENTS } from '../kin/elements.js';
-import { speciesGene, makeKin } from '../kin/genome.js';
+import { speciesGene, makeKin, wildKin, gild } from '../kin/genome.js';
 import { WARDEN, SPECIES } from '../kin/species.js';
+import { champion, wardBroken, crown, anyTrick } from './champions.js';
 import { ZONES, SPOTS } from '../world/layout.js';
 import { groundHeight, edgeDist } from '../world/ground.js';
 import { clamp, damp, rand, pick, TAU, wrap, dist2, angleTo } from '../core/util.js';
@@ -65,7 +66,10 @@ export class Companion extends Actor {
     this.km.u.uFade.value = damp(this.km.u.uFade.value, want, 7, dt);
   }
   get cooldown() {
-    return [COMPANION.cooldown, COMPANION.cooldownGrown, COMPANION.cooldownElder][this.stage - 1];
+    return (
+      [COMPANION.cooldown, COMPANION.cooldownGrown, COMPANION.cooldownElder][this.stage - 1] *
+      (1 - Math.min(0.6, this.G.perk('cool')))
+    );
   }
   get ready() {
     return this.alive && this.cd <= 0 && !this.away && this.busy <= 0 && !this.stuck;
@@ -89,6 +93,13 @@ export class Companion extends Actor {
           const t2 = tg.alive ? tg : G.nearestFoe(this.pos, 10);
           if (t2) G.fight.cast(this, t2, this.kin.gene.echo, { power: COMPANION.movePower * 0.6 });
         }
+      });
+    if (Math.random() < G.perk('echoMove'))
+      G.fight.later(M.dur * 0.7 + 0.25, () => {
+        const t3 = tg.alive ? tg : G.nearestFoe(this.pos, 10);
+        if (!this.alive || this.away || !t3) return;
+        G.audio.play('bell', { at: this.pos });
+        G.fight.cast(this, t3, this.kin.gene.move, { power: COMPANION.movePower * 0.8 });
       });
     if (this.has('soothe')) G.healPlayer(0.06);
     return true;
@@ -124,7 +135,7 @@ export class Companion extends Actor {
     const G = this.G,
       P = G.player,
       u = this.km.u;
-    if (this.cd > 0) this.cd -= dt * (this.away ? 0 : 1);
+    if (this.cd > 0) this.cd -= dt * (this.away ? 0 : G.chain.haste);
     if (this.appear < 1) {
       this.appear = Math.min(1, this.appear + dt * 1.6);
       u.uGone.value = 1 - this.appear;
@@ -305,8 +316,9 @@ export class Companion extends Actor {
       oz: Math.cos(a) * 1.5,
     };
     this.busy = 0.4;
-    this.st.shield = COMPANION.rally.shield;
-    this.hp = Math.min(this.maxHp, this.hp + this.maxHp * COMPANION.rally.heal);
+    const more = this.G.perk('rally');
+    this.st.shield = COMPANION.rally.shield + 0.7 * more;
+    this.hp = Math.min(this.maxHp, this.hp + this.maxHp * (COMPANION.rally.heal + 0.07 * more));
   }
 }
 
@@ -322,10 +334,11 @@ export class Wild extends Actor {
     this.angry = false;
     this.swipeT = rand(0.6, 1.4);
     this.moveT = rand(2.5, 5);
-    this.km.hush = 0.66;
+    this.km.hush = kin.gene.gilt ? 0.08 : 0.66; // nothing drains the color out of gold
     this.km.u.uMood.value = 0.55;
-    this.km.inkColor(0x3b3558, 1.05);
-    this.maxHp = Math.round(this.maxHp * (o.hp ?? 1.55) * WILD.hp);
+    if (kin.gene.gilt) this.km.inkColor(0x8a5210, 1.25);
+    else this.km.inkColor(0x3b3558, 1.05);
+    this.maxHp = Math.round(this.maxHp * (o.hp ?? 1.55) * WILD.hp * G.perks.ease.hp);
     this.hp = this.maxHp;
     this.power *= WILD.power * (G.army ? ARMY.wildPower : 1);
     this.appear = 0;
@@ -351,6 +364,34 @@ export class Wild extends Actor {
       if (o !== this && !o.angry && o.home === this.home && dist2(o.pos, this.pos) < 5.5)
         G.fight.later(0.4, () => o.alive && o.alert());
   }
+  /* golden: you hear it before you see it */
+  shine(dt) {
+    const G = this.G,
+      d = dist2(this.pos, G.player.pos);
+    if (d < 30 && Math.random() < dt * 16)
+      G.fx.mote(
+        {
+          x: this.pos.x + rand(-0.6, 0.6),
+          y: this.pos.y + rand(0, this.height * 1.1),
+          z: this.pos.z + rand(-0.6, 0.6),
+        },
+        0xffe08a,
+        0.36,
+        0.8,
+      );
+    if (d < 17 && !this.seen && !G.night) {
+      this.seen = true;
+      G.audio.play('bell', { at: this.pos });
+      G.hud.toast(`A golden ${this.kin.name}! Bind it, if you can`, 'star');
+      G.tell('gold');
+    }
+  }
+  /* wide awake from the first moment, without making a fuss about it */
+  rouse() {
+    this.angry = true;
+    this.state = 'fight';
+    this.tg = this.G.player;
+  }
   calmDown() {
     this.angry = false;
     this.state = 'home';
@@ -369,6 +410,7 @@ export class Wild extends Actor {
   }
   onDazed() {
     this.unwarn();
+    wardBroken(this);
   }
   onDrop() {
     this.busy = Math.max(this.busy, 0.35);
@@ -393,6 +435,8 @@ export class Wild extends Actor {
       this.appear = Math.min(1, this.appear + dt * 1.2);
       u.uGone.value = 1 - this.appear;
     }
+    if (this.elite) champion(this, dt);
+    if (this.kin.gene.gilt) this.shine(dt);
     if (this.bound) {
       this.unwarn();
       this.face(angleTo(this.pos, P.pos), dt, 4);
@@ -475,10 +519,11 @@ export class Wild extends Actor {
       yaw = angleTo(this.pos, t.pos),
       caster = g.role === 'caster',
       M = MOVES[g.move];
-    this.swipeT -= dt;
-    this.moveT -= dt;
+    this.swipeT -= dt * (this.haste || 1);
+    this.moveT -= dt * (this.haste || 1);
     const busyFoes = G.wilds.filter(w => w.winding).length,
-      may = busyFoes < WILD.maxAttackers;
+      may = busyFoes < G.maxAttackers;
+    if (this.king && (this.slamT -= dt) <= 0 && d < 6) return this.begin('slam', yaw);
     if (this.moveT <= 0 && may && d < M.range) return this.begin('move', yaw);
     if (this.swipeT <= 0 && may && d < WILD.swipe.reach) return this.begin('swipe', yaw);
     const want = caster ? 5.2 : this.swipeT < 0.5 && may ? 0.9 : 2.6;
@@ -514,6 +559,17 @@ export class Wild extends Actor {
         { shape: ['cone', 0.62], yaw },
       );
       this.rig.play('bite', this.winding.dur * 2);
+    } else if (kind === 'slam') {
+      this.winding.dur = WILD.slam.warn;
+      this.warn = G.fx.marks.add(
+        MARK.warn,
+        this.pos.x,
+        this.pos.z,
+        WILD.slam.radius,
+        hot,
+        this.winding.dur + 0.05,
+      );
+      this.rig.play('slam', this.winding.dur * 1.7);
     } else {
       const M = MOVES[g.move];
       this.winding.dur = WILD.move.warn;
@@ -529,7 +585,7 @@ export class Wild extends Actor {
       this.km.u.uFlashCol.value.set(E.glow);
       this.km.u.uFlash.value = 0.7;
     }
-    G.audio.play(kind === 'move' ? 'charge' : 'tick', { at: this.pos });
+    G.audio.play(kind === 'swipe' ? 'tick' : 'charge', { at: this.pos });
   }
   windup(dt) {
     const w = this.winding,
@@ -541,7 +597,31 @@ export class Wild extends Actor {
     this.warn = null;
     const g = this.kin.gene;
     this.km.u.uFlashCol.value.set(0xffffff);
-    if (w.kind === 'swipe') {
+    if (w.kind === 'slam') {
+      this.busy = 0.8;
+      this.slamT = rand(...WILD.slam.gap);
+      this.swipeT = Math.max(this.swipeT, 0.8);
+      G.shake(0.45, this.pos);
+      G.audio.play('boom', { at: this.pos });
+      G.haptic(24);
+      G.fx.dust(this.pos, 14, 4.5);
+      G.fx.marks.add(
+        MARK.wave,
+        this.pos.x,
+        this.pos.z,
+        WILD.slam.radius * 1.15,
+        ELEMENTS[this.element].color,
+        0.45,
+      );
+      for (const f of G.foesOf('wild'))
+        if (f.alive && dist2(this.pos, f.pos) < WILD.slam.radius + f.radius * 0.5)
+          G.fight.strike(this, f, {
+            power: this.power * WILD.slam.power,
+            el: this.element,
+            push: 9,
+            heavy: true,
+          });
+    } else if (w.kind === 'swipe') {
       this.busy = 0.45;
       this.swipeT = rand(...WILD.swipe.gap);
       this.push(Math.sin(w.yaw) * 7, Math.cos(w.yaw) * 7);
@@ -628,16 +708,26 @@ export class Nests {
       if (G.army?.crowded(x, z)) continue;
       if (this.z[k].out.some(o => Math.hypot(o.pos.x - x, o.pos.z - z) < 4)) continue;
       if (G.world.shrines.some(s => Math.hypot(s.x - x, s.z - z) < 5)) continue;
-      const p = { x, z };
+      const p = { x, z },
+        id = this.species(k),
+        level = Math.round(rand(Z.level[0], Z.level[1] + 0.49)) + G.wildBonus();
       G.world.confine(p, 0.7);
-      return G.addWild(
-        this.species(k),
-        Math.round(rand(Z.level[0], Z.level[1] + 0.49)) + G.wildBonus(),
-        k,
-        p.x,
-        p.z,
-        G.army ? { hp: 1.55 * ARMY.wildHp } : undefined,
-      );
+      if (G.army) return G.addWild(id, level, k, p.x, p.z, { hp: 1.55 * ARMY.wildHp });
+      if (
+        G.quest > 3 &&
+        Math.random() < WONDER.gold * (1 + G.perk('gilt')) * (1 + G.world.hours.night)
+      ) {
+        G.save.met[id] ||= 1;
+        return G.addKin(gild(wildKin(id, level).gene), level, k, p.x, p.z, { hp: 2 });
+      }
+      const w = G.addWild(id, level, k, p.x, p.z);
+      if (
+        G.quest > 5 &&
+        Math.random() < WONDER.champion &&
+        !G.wilds.some(o => o.elite && o.home === k)
+      )
+        crown(w, anyTrick());
+      return w;
     }
     return null;
   }
@@ -685,6 +775,7 @@ export class Warden extends Actor {
     this.radius = 0.95;
   }
   wakeUp() {
+    this.maxHp = this.hp = Math.round(this.maxHp * this.G.perks.ease.hp);
     this.awake = true;
     this.angry = true;
     this.rig.pose = null;

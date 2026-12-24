@@ -1,7 +1,14 @@
-// SAVE — everything lives in this phone's local storage. Three keys: settings, the story, and Giants mode.
+// SAVE — everything lives in this phone's local storage. Four keys: settings, the story, Giants mode,
+// and the sampler (your achievements), which belongs to both.
+import { localDay } from './util.js';
+
 const KEY = 'loomwild.save.1',
   ARMY = 'loomwild.giants.1',
+  SAMPLER = 'loomwild.sampler.1',
   SET = 'loomwild.settings.1';
+
+/* Which news a game has seen, see openNews in ui/howpage.js. Raise it when there is something to tell */
+export const NEWS = 3;
 
 export const DEFAULT_SETTINGS = {
   name: 'Weaver',
@@ -16,6 +23,7 @@ export const DEFAULT_SETTINGS = {
   cameraDistance: 1,
   look: 'smooth',
   quality: 'auto',
+  difficulty: 'normal', // see DIFFICULTY in config.js
   shake: true,
   miniMap: true,
   mapTurns: true,
@@ -40,6 +48,7 @@ export const saveSettings = () => {
 
 export const newSave = () => ({
   v: 1,
+  news: NEWS,
   started: Date.now(),
   played: 0,
   level: 1,
@@ -57,6 +66,28 @@ export const newSave = () => ({
   met: {},
   blends: {},
   stats: { bound: 0, woven: 0, calmed: 0, falls: 0 },
+  // the purse
+  tufts: 0,
+  moon: 0,
+  fibers: { ember: 0, tide: 0, gale: 0, stone: 0 },
+  // what makes you better: stitches of the Tapestry, charms you own and the ones you wear
+  talents: {},
+  charms: [],
+  worn: [],
+  // what you have found
+  bundles: [],
+  buttons: [],
+  gifts: 0, // how many thanks for lost buttons you have had
+  wishes: [], // the three wishes on the list, see game/wishes.js
+  // the village: how far each building has come, and what the garden has grown
+  built: {},
+  treats: 0,
+  dyes: [], // cloak colors bought at the Dye house
+  ripe: 0,
+  clock: 0.3, // time of day: 0 is midnight, 0.5 is noon
+  // the Long Night: how deep you got, how often you went, and the run you are in the middle of
+  night: { best: 0, runs: 0, run: null, day: '', dayBest: 0 },
+  chart: {}, // which pairs of kin you have woven
 });
 /* ---------- old saves ----------
    If the shape of a save ever changes, raise SAVE_VERSION and add a step to UPGRADES that turns the
@@ -73,7 +104,7 @@ function readGame(text) {
     const whole = k => k?.id && k.gene?.shape && k.gene.mix && k.level > 0;
     if (s?.v !== SAVE_VERSION || !s.kin?.length || !s.kin.every(whole)) return null;
     const fresh = newSave();
-    return { ...fresh, ...s, stats: { ...fresh.stats, ...s.stats } };
+    return { ...fresh, ...s, news: s.news || 0, stats: { ...fresh.stats, ...s.stats } };
   } catch {
     return null;
   }
@@ -100,7 +131,7 @@ function readArmy(text) {
     if (s?.v !== SAVE_VERSION || !s.giantsMode || !s.squads?.length || !s.squads.every(whole))
       return null;
     const fresh = newArmy();
-    return { ...fresh, ...s, stats: { ...fresh.stats, ...s.stats } };
+    return { ...fresh, ...s, news: s.news || 0, stats: { ...fresh.stats, ...s.stats } };
   } catch {
     return null;
   }
@@ -111,6 +142,30 @@ export const storeGame = s => put(KEY, s);
 export function eraseGames() {
   localStorage.removeItem(KEY);
   localStorage.removeItem(ARMY);
+  localStorage.removeItem(SAMPLER);
+}
+
+/* ---------- the sampler ----------
+   { done: { patch: day }, n: { patch: times so far } }, see game/sampler.js */
+const blankSampler = () => ({ v: 1, done: {}, n: {} });
+function readSampler(text) {
+  try {
+    const s = JSON.parse(text || 'null');
+    return s?.v === 1 && s.done && s.n ? s : null;
+  } catch {
+    return null;
+  }
+}
+export const loadSampler = () => readSampler(localStorage.getItem(SAMPLER)) || blankSampler();
+export const storeSampler = s => put(SAMPLER, s);
+/* what you had already stays: a copy can only add to it */
+function mergeSampler(other) {
+  const mine = loadSampler();
+  for (const id in other.n) mine.n[id] = Math.max(mine.n[id] || 0, other.n[id]);
+  for (const id in other.done)
+    if (!mine.done[id] || other.done[id] < mine.done[id]) mine.done[id] = other.done[id];
+  for (const id in mine.done) delete mine.n[id];
+  storeSampler(mine);
 }
 
 let asked = false;
@@ -129,7 +184,8 @@ function put(key, s) {
 /* ---------- copies ----------
    Safari and the Home Screen app each keep their own storage, and Safari clears a site it has not
    opened for a week. A copy in the Files app moves a game between them, or to a new phone.
-   It holds both games: { copy: 2, story, giants }. Copies from version 0.1.0 were just the story. */
+   It holds both games: { copy: 2, story, giants, sampler }. Copies from 0.1.0 were just the story, and
+   those from 0.2.0 have no sampler. */
 function readCopy(text) {
   let all;
   try {
@@ -140,15 +196,15 @@ function readCopy(text) {
   const [story, giants] = all?.copy
     ? [readGame(JSON.stringify(all.story)), readArmy(JSON.stringify(all.giants))]
     : [readGame(text), null];
-  return story || giants ? { story, giants } : null;
+  if (!story && !giants) return null;
+  return { story, giants, sampler: readSampler(JSON.stringify(all.sampler ?? null)) };
 }
 export async function shareCopy() {
   const story = loadGame(),
     giants = loadArmy();
   if (!story && !giants) return;
-  const text = JSON.stringify({ copy: 2, story, giants });
-  const day = new Date().toISOString().slice(0, 10),
-    file = new File([text], `loomwild-save-${day}.txt`, { type: 'text/plain' });
+  const text = JSON.stringify({ copy: 2, story, giants, sampler: loadSampler() });
+  const file = new File([text], `loomwild-save-${localDay()}.txt`, { type: 'text/plain' });
   if (navigator.canShare?.({ files: [file] })) {
     try {
       await navigator.share({ files: [file] });
@@ -167,6 +223,7 @@ export async function shareCopy() {
    the copy is left as it is on this phone */
 export function loadCopy(text) {
   const c = readCopy(text);
+  if (c?.sampler) mergeSampler(c.sampler);
   return !!c && (!c.story || storeGame(c.story)) && (!c.giants || storeArmy(c.giants));
 }
 /* which games a copy holds: { story, giants } as true or false. Null when it is not a copy */

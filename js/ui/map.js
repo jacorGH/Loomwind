@@ -287,6 +287,35 @@ const SHAPES = {
       g.lineWidth = 1.7;
     }
   },
+  /* a tangle of the Hush: a small pale knot */
+  tangle(g) {
+    g.lineWidth = 4;
+    for (const s of [DARK, '#f2eeff']) {
+      g.strokeStyle = s;
+      g.beginPath();
+      g.arc(0, 0, 4, 0, TAU);
+      g.moveTo(-5, -3);
+      g.quadraticCurveTo(0, 6, 5, -3);
+      g.moveTo(-5, 3);
+      g.quadraticCurveTo(0, -6, 5, 3);
+      g.stroke();
+      g.lineWidth = 1.5;
+    }
+  },
+  star(g) {
+    g.fillStyle = '#e6dcff';
+    g.strokeStyle = DARK;
+    g.lineWidth = 1.4;
+    g.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * TAU,
+        r = i % 2 ? 2.8 : 6.4;
+      g.lineTo(Math.sin(a) * r, -Math.cos(a) * r);
+    }
+    g.closePath();
+    g.fill();
+    g.stroke();
+  },
   cocoon(g, color) {
     g.fillStyle = color || THREAD;
     g.strokeStyle = DARK;
@@ -346,10 +375,20 @@ function marks(G, put) {
   G.world.shrines.forEach(s => put('lantern', s.x, s.z, s.lit));
   for (const n of G.npcs) put('dot', n.group.position.x, n.group.position.z, '#9fe8c0', 2.4);
   if (G.army) G.army.marks(put);
+  G.wonders.marks(put);
   for (const c of G.skein)
     if (!c.away) put('dot', c.pos.x, c.pos.z, cssColor(c.kin.gene.colors.base), 2.9);
   for (const w of G.wilds)
-    if (w.alive) put('dot', w.pos.x, w.pos.z, w.angry ? '#ff5a3c' : '#d9a7f2', w.angry ? 3.6 : 2.8);
+    if (w.alive) {
+      const special = w.sack || w.elite || w.kin.gene.gilt;
+      put(
+        'dot',
+        w.pos.x,
+        w.pos.z,
+        special ? '#ffd24a' : w.angry ? '#ff5a3c' : '#d9a7f2',
+        special ? 4.2 : w.angry ? 3.6 : 2.8,
+      );
+    }
   if (G.boss?.alive && !G.army)
     put('giant', G.boss.pos.x, G.boss.pos.z, G.boss.freedNow ? '#9fe8c0' : '#d9a7f2');
 }
@@ -557,7 +596,7 @@ export function openMap(ui) {
     g.restore();
   };
   const describe = () => {
-    const busy = G.fighting || G.bossFight;
+    const busy = G.pinned;
     go.disabled = !chosen || !lit(chosen) || busy;
     $(go, 'span').textContent = chosen ? `Go to ${chosen.name}` : 'Follow a lantern';
     text.textContent = busy

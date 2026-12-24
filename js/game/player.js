@@ -8,7 +8,7 @@ import { groundHeight } from '../world/ground.js';
 import { POOL_LEVEL } from '../world/layout.js';
 import { input } from '../core/input.js';
 import { settings } from '../core/save.js';
-import { clamp, damp, wrap, turnTo, angleTo, dist2, rand } from '../core/util.js';
+import { clamp, damp, wrap, turnTo, angleTo, dist2, rand, TAU } from '../core/util.js';
 
 const v = new THREE.Vector3(),
   w = new THREE.Vector3();
@@ -29,6 +29,7 @@ export class Player {
     this.dodgeSafe = 0;
     this.dodgeT = 0;
     this.charges = PLAYER.dodge.charges;
+    this.did = { swing: 0, dodge: 0 }; // nobody needs a tip about what they are already doing
     this.chargeT = 0;
     this.swing = null;
     this.combo = 0;
@@ -58,7 +59,7 @@ export class Player {
   setLevel(n, full) {
     const k = this.hp / this.maxHp;
     this.level = n;
-    this.maxHp = PLAYER.hp + PLAYER.hpPerLevel * (n - 1);
+    this.maxHp = PLAYER.hp + PLAYER.hpPerLevel * (n - 1) + this.G.perk('hp');
     this.power = PLAYER.power + PLAYER.powerPerLevel * (n - 1);
     this.guard = 8 + n * 0.8;
     this.hp = full ? this.maxHp : Math.max(1, this.maxHp * k);
@@ -81,6 +82,9 @@ export class Player {
     this.setGlow();
     this.G.fx.burst(this.h.staffPoint(0.8, w), el, 12, 0.8);
   }
+  get maxCharges() {
+    return PLAYER.dodge.charges + this.G.perk('pips');
+  }
   get free() {
     return !this.down && !this.dodgeT && !this.G.paused;
   }
@@ -96,7 +100,8 @@ export class Player {
   }
   startSwing() {
     if (this.comboT <= 0) this.combo = 0;
-    const S = PLAYER.combo[this.combo],
+    const combo = this.G.perk('spin') ? [...PLAYER.combo, PLAYER.spin] : PLAYER.combo,
+      S = combo[this.combo % combo.length],
       tg = this.G.aim(PLAYER.lunge + 1.2);
     this.buffer = 0;
     if (tg) this.yaw = angleTo(this.pos, tg.pos);
@@ -104,19 +109,22 @@ export class Player {
     this.swing = { S, t: 0, hit: false, tg };
     this.rig.play(S.act, S.dur);
     this.G.audio.play(S.heavy ? 'swingBig' : 'swing', { at: this.pos });
-    this.combo = (this.combo + 1) % PLAYER.combo.length;
+    this.did.swing++;
+    this.combo = (this.combo + 1) % combo.length;
     this.comboT = S.dur + PLAYER.comboWindow;
   }
   land(S) {
     const G = this.G,
-      el = this.infuse?.el || null,
+      el = G.perks.dye(this.infuse?.el || null),
+      reach = S.reach + G.perk('reach'),
       bonus = this.bonus > 0 ? PLAYER.perfect.bonus : 1;
     let n = 0;
+    G.finds.smash(this.pos.x, this.pos.z, reach, this.yaw, S.arc);
     for (const f of G.foesOf('ally')) {
       if (!f.alive || (f.isKnot && f.pos.y > this.pos.y + 2.4)) continue; // too high for a staff
       const d = dist2(this.pos, f.pos);
       if (
-        d > S.reach + f.radius ||
+        d > reach + f.radius ||
         Math.abs(wrap(angleTo(this.pos, f.pos) - this.yaw)) > S.arc / 2 + 0.25
       )
         continue;
@@ -127,6 +135,7 @@ export class Player {
         will: S.will * (bonus > 1 ? 1.5 : 1),
         push: S.heavy ? 5.5 : 2,
         heavy: S.heavy,
+        kind: S.spin ? 'spin' : null,
         mark: S.heavy || !f.mark || f.reactT <= 0,
       });
       n++;
@@ -141,6 +150,7 @@ export class Player {
       G.fx.marks.add(MARK.wave, x, z, 1.7, el ? ELEMENTS[el].color : 0xffe0a0, 0.3);
       G.fx.dust(w.set(x, groundHeight(x, z), z), 6, 2.2);
       if (!n) G.audio.play('thud', { at: this.pos });
+      G.perks.heavy(x, z, this.yaw, n);
     }
   }
 
@@ -151,9 +161,10 @@ export class Player {
     if (this.G.bind.on) this.G.bind.drop('slip');
     this.swing = null;
     this.buffer = 0;
+    this.did.dodge++;
     this.charges--;
     this.dodgeT = D.time;
-    this.dodgeSafe = D.safe;
+    this.dodgeSafe = D.safe + this.G.perk('late') + this.G.perks.ease.late;
     const m = Math.hypot(input.x, input.y);
     this.dodgeYaw =
       m > 0.2 ? this.G.cam.dirOf(input.x, input.y) : this.yaw + (this.G.lock ? Math.PI : 0);
@@ -166,8 +177,11 @@ export class Player {
     this.G.haptic(6);
   }
 
-  hurt(d, from) {
+  hurt(d, from, src) {
     const G = this.G;
+    G.chain.cut();
+    if (G.bout) G.bout.hurt++;
+    G.perks.hurt(src);
     this.mercy = PLAYER.mercy;
     this.rig.hit();
     this.h.flash(0.9);
@@ -218,18 +232,20 @@ export class Player {
       this.setGlow();
     }
     if (
-      this.charges < PLAYER.dodge.charges &&
-      (this.chargeT += dt * (G.skeinHas('tailwind') ? 1.45 : 1)) >= PLAYER.dodge.recharge
+      this.charges < this.maxCharges &&
+      (this.chargeT += dt * (G.skeinHas('tailwind') ? 1.45 : 1) * (1 + G.perk('roll'))) >=
+        PLAYER.dodge.recharge
     ) {
       this.chargeT = 0;
       this.charges++;
     }
-    if (!this.down && !G.fighting && G.calmT > 4 && this.hp < this.maxHp)
+    if (!this.down && !G.fighting && !G.night && G.calmT > 4 && this.hp < this.maxHp)
       this.hp = Math.min(this.maxHp, this.hp + this.maxHp * PLAYER.outOfFightRegen * dt);
     let m = this.down || G.frozen ? 0 : Math.min(1, Math.hypot(input.x, input.y)),
       top =
         PLAYER.speed *
         (G.skeinHas('swift') ? 1.1 : 1) *
+        (1 + G.perk('speed')) *
         (this.st.slow > 0 ? 0.65 : 1) *
         (groundHeight(P.x, P.z) < POOL_LEVEL - 0.1 ? 0.78 : 1);
     if (G.guide && !this.down) {
@@ -242,6 +258,7 @@ export class Player {
     let turned = 0;
     if (this.dodgeT > 0) {
       this.dodgeT -= dt;
+      G.finds.smash(P.x, P.z, 0.5);
       const s = PLAYER.dodge.speed * clamp(this.dodgeT / PLAYER.dodge.time + 0.35, 0, 1);
       this.vx = Math.sin(this.dodgeYaw) * s;
       this.vz = Math.cos(this.dodgeYaw) * s;
@@ -343,7 +360,10 @@ export class Player {
       6,
       dt,
     );
-    this.h.group.rotation.y = this.yaw;
+    this.h.group.rotation.y =
+      this.yaw + (this.swing?.S.spin ? clamp(this.swing.t / this.swing.S.dur / 0.72) * TAU : 0);
+    if (this.charged && Math.random() < dt * 26)
+      G.fx.mote(this.h.staffPoint(rand(0.7, 1), v), 0xffc060, 0.36, 0.4);
     this.h.group.visible =
       !(
         this.mercy > 0 &&
@@ -378,9 +398,9 @@ export class Bind {
   candidate() {
     const G = this.G;
     let best = null,
-      bd = BIND.reach;
+      bd = BIND.reach + G.perk('bindReach');
     for (const f of G.foesOf('ally')) {
-      if (!f.alive || (f.isBoss && !f.pullable)) continue;
+      if (!f.alive || f.sack || (f.isBoss && !f.pullable)) continue;
       const d =
         dist2(G.player.pos, f.pos) -
         f.radius * 0.5 -
@@ -428,6 +448,19 @@ export class Bind {
     t.bound = true;
     t.busy = 0;
     if (!(t.dazed > 0)) t.rig.pose = 'bound';
+    if (G.perk('snare') && !t.isBoss)
+      G.fight.within('ally', G.player.pos.x, G.player.pos.z, 7, f => {
+        if (f === t || f.isBoss) return;
+        f.st.root = Math.max(f.st.root || 0, 0.8 + 0.9 * G.perk('snare'));
+        G.fx.marks.add(
+          MARK.roots,
+          f.pos.x,
+          f.pos.z,
+          f.radius + 0.7,
+          0xffe2a0,
+          0.8 + 0.9 * G.perk('snare'),
+        );
+      });
     G.audio.play('threadOut', { at: G.player.pos });
     G.audio.loop('wind', true);
     G.tell('bindStart', t);
@@ -480,7 +513,7 @@ export class Bind {
       t = this.tg,
       pl = G.player;
     if (!t || !t.alive || pl.down) return this.drop('gone');
-    if (dist2(pl.pos, t.pos) > BIND.breakAt) return this.drop('slip');
+    if (dist2(pl.pos, t.pos) > BIND.breakAt + G.perk('bindReach')) return this.drop('slip');
     const calm = t.dazed > 0,
       tired = 1 - t.hp / t.maxHp;
     let near = 0;
@@ -492,7 +525,8 @@ export class Bind {
           (1 + BIND.hurtBonus * tired) *
           clamp(1.15 - 0.06 * (t.kin.level - pl.level), 0.5, 1.3)) *
       (calm && !t.isBoss ? BIND.dazedBonus : 1) *
-      (1 + near * BIND.helper);
+      (1 + near * BIND.helper) *
+      (1 + G.perk('wind'));
     // the kin alternates between tiring and thrashing (with a short warning)
     this.phaseT -= dt;
     if (calm && !t.isBoss) {
@@ -522,7 +556,7 @@ export class Bind {
     if (this.holding) {
       this.slack = 0;
       if (this.phase === 'thrash') {
-        this.tension += dt * BIND.strain;
+        this.tension += dt * BIND.strain * (1 - Math.min(0.6, G.perk('strain')));
         this.g += rate * dt * 0.35;
       } else {
         this.g += rate * dt;
@@ -616,6 +650,10 @@ export class Cam {
     this.focus.copy(this.G.player.pos);
     this.update(0.5);
     this.focus.copy(this.G.player.pos);
+  }
+  /* the lens jumps in (or out, below zero) by this many degrees and eases back */
+  punch(v) {
+    if (settings.shake) this.lens = clamp((this.lens || 0) + v, -9, 11);
   }
   kick(v) {
     if (settings.shake) this.shakeV = Math.min(0.7, this.shakeV + v);
@@ -714,7 +752,9 @@ export class Cam {
     }
     this.c.position.copy(w);
     this.c.lookAt(v);
-    const fov = wide ? K.landscapeFov : K.fov;
+    this.lens = damp(this.lens || 0, 0, 5.5, dt);
+    if (Math.abs(this.lens) < 0.02) this.lens = 0;
+    const fov = (wide ? K.landscapeFov : K.fov) - this.lens;
     if (Math.abs(this.c.fov - fov) > 0.01) {
       this.c.fov = fov;
       this.c.updateProjectionMatrix();

@@ -28,6 +28,7 @@ import {
   buildShafts,
 } from './bits.js';
 import { rng } from '../kin/body.js';
+import { Hours } from './hours.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const DYE = [0xe8a838, 0xd8512d, 0x3fa7d6, 0x7cc653, 0xb4508a, 0x86d9b4, 0xf1e3c0];
@@ -90,6 +91,7 @@ export class World {
     scene.add(this.hemi);
     this.blockers = new Blockers();
     this.w = {};
+    this.hours = new Hours(); // the time of day
     this.fogC = new THREE.Color();
     this._c = new THREE.Color();
   }
@@ -131,7 +133,7 @@ export class World {
     sc.kind('shrine', PROTO.shrine(), null, plain, { cap: 7 });
     sc.kind('post', PROTO.lanternpost(), null, plain, { cap: 10 });
     sc.kind('spring', PROTO.spring(), null, rock, { cap: 1 });
-    this.glows = new Glows(scene, 90);
+    this.glows = new Glows(scene, 140);
     const G = this.glows;
 
     /* the thicket: trees wherever the walkable land ends */
@@ -595,8 +597,12 @@ export class World {
       const l = F.r * 0.32 + F.g * 0.5 + F.b * 0.18;
       F.lerp(this._c.setRGB(l * 1.12, l * 1.12, l * 1.3), hz * 0.92);
     }
-    mu.uSize.value = sz;
+    mu.uSize.value = sz * (1 + 0.4 * this.hours.night);
     mu.uOff.value.addScaledVector(mu.uVel.value, dt);
+    this.hours.update(dt);
+    this.hours.paint(sun, sky, gnd, F, this.sky);
+    if (this.loomGlow != null)
+      this.glows.set(this.loomGlow, 0.1 + 0.16 * (this.loomRich || 0) + 0.12 * this.hours.night);
     this.scene.fog.color.copy(F);
     this.sky.material.uniforms.uHaze.value.copy(F);
     const I = this.sun.intensity / Math.PI,

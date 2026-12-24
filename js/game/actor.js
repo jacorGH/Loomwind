@@ -47,7 +47,7 @@ export class Actor {
     this.G.scene.add(this.km.group);
     if (this.pos) this.km.group.position.copy(this.pos);
     this.pos = this.km.group.position;
-    this.scale = scaleOf(this.kin);
+    this.scale = scaleOf(this.kin) * (this.team === 'ally' ? 1 + this.G.perk('kinSize') : 1);
     this.km.group.scale.setScalar(this.scale);
     this.radius = clamp(this.km.meta.bodyR * this.scale * 1.15, 0.28, 1.4);
     this.height = this.km.meta.top * this.scale;
@@ -107,7 +107,7 @@ export class Actor {
     this.moving = true;
   }
   push(x, z) {
-    const w = this.isBoss ? 0.06 : 9 / (9 + this.guard * 0.5);
+    const w = this.isBoss ? 0.06 : this.king ? 0.2 : 9 / (9 + this.guard * 0.5);
     this.kx += x * w;
     this.kz += z * w;
   }

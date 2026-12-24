@@ -9,7 +9,9 @@ export const env = {
   uTime: { value: 0 },
   uHushC: { value: new THREE.Vector4(HUSH.x, HUSH.z, HUSH.full, HUSH.edge) },
   uWave: { value: -100 },
+  uNight: { value: 0 }, // how dark it is, see hours.js
   uSee: { value: new THREE.Vector3() },
+  uBig: { value: new THREE.Vector4() }, // middle and size of an awake giant. Size 0 means there is none
   uSeeOn: { value: 1 },
   uWind: { value: 1 },
   uFocus: { value: new THREE.Vector3() },
@@ -22,12 +24,14 @@ float hushAt(vec2 p){ float d=distance(p,uHushC.xy); return (1.-smoothstep(uHush
 float waveEdge(vec2 p){ float d=distance(p,uHushC.xy); return smoothstep(5.,0.,abs(d-uWave+3.))*step(0.,uWave); }
 vec3 hushPaint(vec3 c, float h){ float l=dot(c,vec3(.32,.52,.16)); return mix(c,mix(vec3(.25,.25,.36),vec3(.83,.82,.93),smoothstep(.01,.52,l)),h); }
 `;
-/* Trees between the camera and you turn to a fine screen of dots instead of blocking the view. */
+/* Trees between the camera and you turn to a fine screen of dots instead of blocking the view.
+   So do the ones in front of a giant that is awake. */
 export const SEEFN = /* glsl */ `
-uniform vec3 uSee; uniform float uSeeOn;
+uniform vec3 uSee; uniform vec4 uBig; uniform float uSeeOn;
 void seeThrough(vec3 w){ if(uSeeOn<.5) return; vec3 c=cameraPosition, ab=uSee-c; float L=length(ab); float t=dot(w-c,ab)/(L*L); float hole=0.;
   if(t>.0&&t<.93){ float d=distance(w,c+ab*t); hole=1.-smoothstep(1.2+t*.7,2.5+t*1.1,d); }
   hole=max(hole,1.-smoothstep(2.,4.5,distance(w,c)));
+  if(uBig.w>0.){ vec3 g=uBig.xyz-c; float s=dot(w-c,g)/dot(g,g); if(s>0.&&s<1.) hole=max(hole,.9-.9*smoothstep(uBig.w*.8,uBig.w*1.25,distance(w,c+g*s))); }
   if(hole>.02){ float g=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))); if(g<hole*1.02) discard; } }
 `;
 

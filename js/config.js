@@ -10,7 +10,7 @@
 //
 // Times are in seconds, distances in meters, angles in radians (3.14 is half a turn).
 
-export const VERSION = '0.2.0'; // change it in sw.js too, or phones will not fetch the update
+export const VERSION = '0.3.0'; // change it in sw.js too, or phones will not fetch the update
 export const TITLE = 'Loomwild';
 
 export const PLAYER = {
@@ -32,6 +32,8 @@ export const PLAYER = {
     { act: 'atk2', dur: 0.36, at: 0.13, dmg: 1.05, will: 10, reach: 2.25, arc: 2.5, step: 0.5 },
     { act: 'atk3', dur: 0.58, at: 0.3, dmg: 1.9, will: 26, reach: 2.6, arc: 2.2, step: 0.95, heavy: true },
   ],
+  // the fourth, once you have woven it into the Tapestry: a full turn that hits all around you
+  spin: { act: 'atk1', dur: 0.5, at: 0.2, dmg: 1.7, will: 22, reach: 2.7, arc: 6.4, step: 0.2, heavy: true, spin: true },
   comboWindow: 0.5, // how long you have to continue the combo
   lunge: 3.4, // swings glide you towards a foe this close
 
@@ -96,6 +98,96 @@ export const FIGHT = {
   },
 };
 
+/* The chain: every hit in a row makes the next one better. */
+export const CHAIN = {
+  hold: 4, // seconds until it runs out. Every hit starts them over...
+  faster: 0.22, // ...and each step makes them this much shorter
+  steps: [10, 25, 50, 100], // links it takes to reach each step
+  names: ['', 'Twined', 'Braided', 'Woven', 'Golden'],
+  colors: [0xf4e6c2, 0xffd98a, 0xffa94d, 0xff7a5c, 0xfff3b0],
+  might: [0, 0.06, 0.12, 0.2, 0.3], // everything your side does hits this much harder
+  haste: [0, 0.1, 0.2, 0.32, 0.45], // your kin are ready again this much sooner
+  keep: 0.45, // share of the chain that survives a blow
+  pay: 0.25, // tufts for each link when it ends. Long chains pay a little more per link
+  flare: 0.0125, // how much of the Great Weave one link fills
+  great: 1.35, // strength of the moves in a Great Weave, next to a normal call
+  army: { hold: 7, faster: 0.6, flare: 0.0055, pay: 0.13 }, // Giants mode is less hurried, but its chains are huge
+};
+
+/* What drops, and how it reaches you. */
+export const LOOT = {
+  kin: 3, // tufts from a calmed wild kin...
+  perLevel: 0.5, // ...and this many more for each of its levels
+  fiber: 0.5, // chance of a fiber of its element
+  magnet: 3.6, // tufts this close fly to you. When a fight is over they all do
+  regrow: 150, // seconds until a gourd or a cotton plant is back
+  potHeal: 0.16, // chance that a gourd holds a healing mote, and a spool of thread
+  potSilk: 0.07,
+  bundleCharm: 0.5, // chance that a hidden bundle holds a charm
+};
+
+/* Things that turn up in the forest now and then. */
+export const WONDER = {
+  first: 70, // seconds of roaming before the first one...
+  every: [110, 190], // ...and between two of them
+  thief: { hp: 0.9, speed: 6.4, time: 24, perHit: 2, sack: 22, perLevel: 2, moon: 0.12 },
+  starChance: 0.6, // at night, a wonder is this likely to be a falling star
+  starTime: 80, // how long it lies there
+  tangle: { first: 45, every: [240, 380], r: 9.5, waves: [3, 3, 4], charm: 0.55 },
+  gold: 1 / 46, // chance that a wild kin is a golden one, twice that at night
+  champion: 0.08, // chance that a wild kin is a champion, once you have a hybrid
+};
+
+/* The Long Night: a run through the dark, one room after the other. */
+export const NIGHT = {
+  steep: 7, // from this room on it gets rougher faster: each room counts...
+  steeper: 0.9, // ...for this much more
+
+  levelPerRoom: 0.55, // foes are this many levels stronger in every room
+  hp: 1, // their health, next to a wild kin in the forest...
+  hpPerRoom: 0.145, // ...and how much of it comes on top per room
+  power: 1, // they hit this much harder than in the forest...
+  powerPerRoom: 0.09, // ...and harder still in every room...
+  hastePerRoom: 0.04, // ...and rest this much less between two attacks
+  pack: 3, // how many come at once in the first room...
+  packPerRoom: 0.34, // ...how many more per room...
+  most: 7, // ...and never more than this
+  thirdWave: 6, // from this room on there are three waves instead of two
+  hybridFrom: 2, // two-natured kin turn up from this room on
+  hybridChance: 0.12,
+  hybridMore: 0.05, // ...and get this much likelier in every room
+  twoTricks: 8, // from here on champions know two tricks
+  bold: 4, // every this many rooms, one more of them dares to attack at the same time
+  loot: 0.4, // foes leave this much of what they leave in the forest
+  xp: 0.3, // experience is worth this much here: the night is for boons, the forest for growing
+  heal: 0.35, // your kin's healing does this much of what it does in the forest
+  motes: 0.22, // healing motes are this much rarer than in the forest
+  healPerRoom: 0.05, // share of your health you get back after a room
+  kingEvery: 5,
+  shadowEvery: 10,
+  shadowHp: 0.42, // health and strength of the Warden's shadow, next to the real one
+  shadowHpPerLevel: 0.06,
+  shadowPower: 0.52,
+  shadowPowerPerLevel: 0.043,
+
+  tufts: 7, // for every room...
+  tuftsPerRoom: 1.6, // ...and more the deeper you are
+  moon: { king: 1, shadow: 2 }, // moonthread
+  charm: 0.35, // chance that a champion's room holds a charm
+  rest: 0.45, // share of your health a quiet lantern heals
+  cellar: { time: 20, pots: 26, all: 25 }, // seconds, gourds, and tufts for getting every one
+  jar: 40,
+  shop: { 1: 28, 2: 45, 3: 90, soup: 25 }, // prices by how rare a boon is
+  dayGift: { room: 5, moon: 1, tufts: 40 }, // once a day, for getting this far in tonight's pattern
+};
+
+/* How rough the forest is with you: Settings, Difficulty. */
+export const DIFFICULTY = {
+  gentle: { name: 'Gentle', harm: 0.6, hp: 0.85, late: 0.06, tufts: 1, text: 'Blows hurt less, foes tire sooner, and a perfect dodge is easier.' },
+  normal: { name: 'Normal', harm: 1, hp: 1, late: 0, tufts: 1, text: 'The forest as it was woven.' },
+  fierce: { name: 'Fierce', harm: 1.45, hp: 1.2, late: -0.02, tufts: 1.3, text: 'Foes last longer and hit much harder. You find 30% more tufts.' },
+};
+
 export const BIND = {
   reach: 8, // you can start this close
   breakAt: 12.5, // the thread slips if you get this far away
@@ -119,8 +211,8 @@ export const BIND = {
 };
 
 export const WILD = {
-  hp: 1.2, // wild kin have this much more health than the same kin beside you
-  power: 1.35, // ...and hit this much harder
+  hp: 1.32, // wild kin have this much more health than the same kin beside you
+  power: 1.5, // ...and hit this much harder
   see: 8.5, // how close before they notice you
   giveUp: 19, // how far they will chase
   maxAttackers: 2, // the rest circle and wait their turn
@@ -129,6 +221,7 @@ export const WILD = {
   // warn = how long the red mark shows before it lands, gap = rest between attacks
   swipe: { warn: 0.5, gap: [1.2, 2.2], reach: 1.75 },
   move: { warn: 0.85, gap: [5, 8.5], power: 1.5 },
+  slam: { warn: 1.1, gap: [6, 9], power: 1.5, radius: 5 }, // only kings do this
 
   xp: 9,
   xpPerLevel: 5,
@@ -138,8 +231,8 @@ export const WILD = {
 };
 
 export const BOSS = {
-  hp: 3000,
-  power: 42,
+  hp: 4600,
+  power: 50,
   will: 440,
   gap: [0.85, 0.6, 0.4], // rest between attacks in its three phases
   stagger: 2.2, // breaking its guard stops it this long...
@@ -210,6 +303,9 @@ export const ARMY = {
   weaveLevel: 0.85, // woven squads start at this share of the two squads' average level
   joinLevel: 0.6, // a new kind joins at no less than this share of your squads' average level
   regen: 0.012, // share of your health that comes back each second when nothing is hunting you
+  knotTufts: 6, // what falls out of a knot
+  nibbles: 5, // every this many bites add a link to your chain. The others only keep it alive
+
   bloomHeal: 0.2, // Overgrowth heals you this much of what it does in the story
 };
 
@@ -219,6 +315,7 @@ export const GIANTS = {
 
   // It topples when its last knot comes undone, and this is how long the crown lies open.
   down: 11,
+  perLevel: 0.12, // how much tougher a giant gets for every level your squads have outgrown it
   sparHp: 1.5, // knots of a freed giant that spars with you for fun, next to the first time
   retie: 0.55, // back on its feet, half its knots tie themselves again with this much strength
 
@@ -235,6 +332,14 @@ export const GIANTS = {
   vents: { warn: 1.3, radius: 2.1, count: 8, dmg: 20 },
   gust: { warn: 1.1, radius: 10, half: 0.6, push: 15, dmg: 10 },
   hail: { warn: 1.25, radius: 2, count: 13, dmg: 21 },
+  spout: { warn: 1.3, radius: 2.1, count: 9, dmg: 20 },
+  boulders: { warn: 1.35, radius: 2.2, count: 9, dmg: 24 },
+  splash: { warn: 1.1, radius: 12, speed: 8.5, dmg: 22 },
+  leap: { warn: 0.75, air: 0.75, high: 5, radius: 4.6, dmg: 32 },
+
+  // A free giant that answers your call: when its blows land, how long it stays, how far they
+  // reach, and what share of a knot's or a wild kin's health each one takes.
+  help: { at: [1.1, 2.7, 4.3], stay: 5.8, radius: 9, knot: 0.12, wild: 0.6, hold: 2.2 },
 };
 
 export const CAMERA = {

@@ -7,6 +7,7 @@ This is for whoever changes the code, usually Claude. Jacob never needs to run i
     python3 tests/playthrough.py --skill 0.05              a clumsy one
     python3 tests/playthrough.py --seed 4 --starter rillet
     python3 tests/playthrough.py --mode giants             Giants mode instead of the story
+    python3 tests/playthrough.py --mode night --level 6    one Long Night, at this level
     python3 tests/playthrough.py --set BOSS.power=40       try a number before changing js/config.js
     python3 tests/playthrough.py --shots out               also save a picture every 30 game seconds
 
@@ -39,12 +40,14 @@ def launch(p):
 
 def main():
     a = argparse.ArgumentParser()
-    a.add_argument('--mode', default='story', choices=['story', 'giants'])
+    a.add_argument('--mode', default='story', choices=['story', 'giants', 'night'])
+    a.add_argument('--level', type=int, default=6, help='your level and your kin\'s, for a Long Night')
     a.add_argument('--seed', type=int, default=1)
     a.add_argument('--skill', type=float, default=0.4, help='0 never dodges, 1 always does')
     a.add_argument('--starter', default='brandle', choices=['brandle', 'rillet', 'mothrel', 'cobblet'])
     a.add_argument('--set', action='append', default=[], metavar='BOSS.power=40',
                    help='try a number from js/config.js without editing the file')
+    a.add_argument('--all', action='store_true', help='Giants mode: go on until all six are free')
     a.add_argument('--shots', help='folder for screenshots')
     a = a.parse_args()
 
@@ -76,7 +79,7 @@ def main():
                 window.robot = (robots.makeRobot || robots.makeArmyRobot)(loomwild, o);
                 await robot.start();
             }""",
-            {'mode': a.mode, 'seed': a.seed, 'skill': a.skill, 'starter': a.starter},
+            {'mode': a.mode, 'seed': a.seed, 'skill': a.skill, 'starter': a.starter, 'night': a.mode == 'night', 'level': a.level, 'all': a.all},
         )
         shot, idle = 0, time.time()
         while not r['done'] and r.get('clock', 0) < 2400 and time.time() - idle < 60:

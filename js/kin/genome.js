@@ -365,10 +365,62 @@ export function blendName(a, b) {
 }
 
 /* Weave two kin records into a new one. */
-export function weave(bodyKin, spiritKin, seed = 1) {
-  const gene = mergeGenes(bodyKin.gene, spiritKin.gene, seed);
-  const level = Math.max(1, Math.round(((bodyKin.level + spiritKin.level) / 2) * MERGE.levelKept));
+/* The Loom knows a few ways to weave the same pair. They only change how the child looks:
+   base = [what to mix into its main color, how much], belly the same, pattern and how big its parts are. */
+const LOOKS = [
+  {},
+  { base: ['spirit', 0.62], pattern: ['stripes', 10, 0.36], parts: 1.14 },
+  {
+    base: ['belly', 0.42],
+    belly: [0xffffff, 0.3],
+    pattern: ['spots', 6, 0.46],
+    parts: 0.9,
+    eye: 1,
+  },
+  {
+    base: ['dark', 0.46],
+    belly: ['glow', 0.22],
+    pattern: ['swirl', 4, 0.34],
+    parts: 1.2,
+    shine: 0.5,
+  },
+  { base: ['glow', 0.34], pattern: ['bands', 12, 0.4], parts: 1, eye: 1 },
+  { base: [0xffffff, 0.46], belly: ['spirit', 0.3], pattern: ['patches', 5, 0.42], parts: 1.08 },
+];
+export const LOOK_COUNT = LOOKS.length;
+function restyle(gene, look, spirit) {
+  const L = LOOKS[look % LOOKS.length],
+    c = { ...gene.colors },
+    of = from => (from === 'spirit' ? spirit.colors.base : (c[from] ?? from));
+  const base = L.base ? mixColor(c.base, of(L.base[0]), L.base[1]) : c.base,
+    belly = L.belly ? mixColor(c.belly, of(L.belly[0]), L.belly[1]) : c.belly;
+  gene.colors = { ...c, base, belly };
+  if (L.pattern) {
+    const [type, scale, amount] = L.pattern;
+    gene.pattern2 = { type, scale, amount, warp: 1, color: c.accent, glow: L.shine || 0 };
+  }
+  if (L.eye) gene.shape.eye.style = gene.shape.eye.style ? 0 : 1;
+  for (const f of gene.features) f.size = Math.min(1.5, f.size * (L.parts || 1));
+}
+/* o.kept = share of the parents' level it starts with, o.look = which of the looks above */
+export function weave(bodyKin, spiritKin, seed = 1, o = {}) {
+  const gene = mergeGenes(bodyKin.gene, spiritKin.gene, seed),
+    kept = o.kept ?? MERGE.levelKept;
+  if (o.look) restyle(gene, o.look, spiritKin.gene);
+  if (bodyKin.gene.gilt || spiritKin.gene.gilt) gild(gene); // gold always comes through
+  const level = Math.max(1, Math.round(((bodyKin.level + spiritKin.level) / 2) * kept));
   return makeKin(gene, level, { parents: [bodyKin.gene.breed, spiritKin.gene.breed] });
+}
+/* a golden kin: rare, a little stronger, and very pleased with itself */
+export function gild(gene) {
+  gene.gilt = 1;
+  gene.colors = {
+    ...gene.colors,
+    base: mixColor(0xf2be45, gene.colors.base, 0.14),
+    belly: 0xfff4cc,
+    accent: mixColor(0xb8702a, gene.colors.accent, 0.25),
+  };
+  return gene;
 }
 /* Same two parents always preview the same child, so what you see is what you get. */
 export function pairSeed(a, b) {
